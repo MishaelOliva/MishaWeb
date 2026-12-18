@@ -1,0 +1,106 @@
+{
+  "inputJson": "{\u0022SearchProviderId\u0022:\u0022unknown-provider\u0022,\u0022ReduceWebsiteMotionEnabled\u0022:false,\u0022MemorySaverEnabled\u0022:false,\u0022UltraLightModeEnabled\u0022:true,\u0022ResourceModeDefaultsVersion\u0022:2,\u0022DarkModeEnabled\u0022:true,\u0022AdBlockEnabled\u0022:true,\u0022EnableLiveSearchSuggestions\u0022:true,\u0022OpenTabs\u0022:[\u0022https://Example.COM/pinned\u0022,\u0022javascript:alert(1)\u0022,\u0022https://example.org/tab2\u0022,\u0022https://example.com/pinned\u0022,\u0022misha://start\u0022],\u0022ActiveTabIndex\u0022:99,\u0022PinnedOpenTabCount\u0022:10,\u0022Bookmarks\u0022:[{\u0022Title\u0022:\u0022  Example  \u0022,\u0022Url\u0022:\u0022https://example.com/\u0022},{\u0022Title\u0022:\u0022Duplicate\u0022,\u0022Url\u0022:\u0022https://EXAMPLE.COM/\u0022},{\u0022Title\u0022:\u0022Bad\u0022,\u0022Url\u0022:\u0022javascript:void(0)\u0022}],\u0022History\u0022:[{\u0022Title\u0022:\u0022Docs\u0022,\u0022Url\u0022:\u0022https://docs.example.com/\u0022,\u0022VisitedUtc\u0022:\u00222026-12-01T11:50:00Z\u0022},{\u0022Title\u0022:\u0022Bad\u0022,\u0022Url\u0022:\u0022data:text/html,1\u0022,\u0022VisitedUtc\u0022:\u00222026-12-01T12:00:00Z\u0022}],\u0022PinnedStartPageLinks\u0022:[{\u0022Title\u0022:\u0022One\u0022,\u0022Url\u0022:\u0022https://one.example/\u0022},{\u0022Title\u0022:\u0022Two\u0022,\u0022Url\u0022:\u0022https://two.example/\u0022},{\u0022Title\u0022:\u0022Three\u0022,\u0022Url\u0022:\u0022https://three.example/\u0022},{\u0022Title\u0022:\u0022Four\u0022,\u0022Url\u0022:\u0022https://four.example/\u0022}],\u0022NamedSessions\u0022:[],\u0022RecentlyClosed\u0022:[],\u0022SiteZoom\u0022:[{\u0022Host\u0022:\u0022HTTPS://Example.COM/path\u0022,\u0022ZoomFactor\u0022:10},{\u0022Host\u0022:\u0022tiny.example\u0022,\u0022ZoomFactor\u0022:0.01},{\u0022Host\u0022:\u0022bad host\u0022,\u0022ZoomFactor\u0022:1.2}],\u0022MutedHosts\u0022:[\u0022HTTPS://Noisy.Example/1\u0022,\u0022noisy.example\u0022,\u0022not a host\u0022],\u0022AudioOutputPolicy\u0022:0,\u0022AllowedAudioHosts\u0022:[],\u0022AudioInputPolicy\u0022:0,\u0022AllowedMicrophoneHosts\u0022:[],\u0022BlockedMicrophoneHosts\u0022:[],\u0022AdBlockExceptionHosts\u0022:[\u0022Allow.Example\u0022,\u0022allow.example\u0022],\u0022DismissedSuggestionUrls\u0022:[],\u0022SuggestionUsage\u0022:[],\u0022KeepAwakeHosts\u0022:[],\u0022RecentDownloads\u0022:[],\u0022DarkModeExcludedHosts\u0022:[\u0022Light.Example\u0022],\u0022CleanShutdown\u0022:true,\u0022WindowPlacement\u0022:{\u0022X\u0022:-99999,\u0022Y\u0022:50,\u0022Width\u0022:100,\u0022Height\u0022:100,\u0022Presentation\u0022:99,\u0022RestoreMaximizedAfterFullScreen\u0022:true},\u0022MultiViewLayout\u0022:{\u0022Preset\u0022:\u0022Quad\u0022,\u0022PaneTabIndices\u0022:[0,1,2,0],\u0022FocusedPaneIndex\u0022:10,\u0022HorizontalRatio\u0022:0.99,\u0022VerticalRatio\u0022:0.05}}",
+  "normalizedJson": "{\u0022SearchProviderId\u0022:\u0022google\u0022,\u0022ReduceWebsiteMotionEnabled\u0022:false,\u0022MemorySaverEnabled\u0022:false,\u0022UltraLightModeEnabled\u0022:true,\u0022ResourceModeDefaultsVersion\u0022:2,\u0022DarkModeEnabled\u0022:true,\u0022AdBlockEnabled\u0022:true,\u0022EnableLiveSearchSuggestions\u0022:true,\u0022OpenTabs\u0022:[\u0022https://Example.COM/pinned\u0022,\u0022https://example.org/tab2\u0022,\u0022https://example.com/pinned\u0022],\u0022ActiveTabIndex\u0022:null,\u0022PinnedOpenTabCount\u0022:3,\u0022Bookmarks\u0022:[{\u0022Title\u0022:\u0022Example\u0022,\u0022Url\u0022:\u0022https://example.com/\u0022}],\u0022History\u0022:[{\u0022Title\u0022:\u0022Docs\u0022,\u0022Url\u0022:\u0022https://docs.example.com/\u0022,\u0022VisitedUtc\u0022:\u00222026-12-01T11:50:00Z\u0022}],\u0022PinnedStartPageLinks\u0022:[{\u0022Title\u0022:\u0022One\u0022,\u0022Url\u0022:\u0022https://one.example/\u0022},{\u0022Title\u0022:\u0022Two\u0022,\u0022Url\u0022:\u0022https://two.example/\u0022},{\u0022Title\u0022:\u0022Three\u0022,\u0022Url\u0022:\u0022https://three.example/\u0022}],\u0022NamedSessions\u0022:[],\u0022RecentlyClosed\u0022:[],\u0022SiteZoom\u0022:[{\u0022Host\u0022:\u0022example.com\u0022,\u0022ZoomFactor\u0022:3},{\u0022Host\u0022:\u0022tiny.example\u0022,\u0022ZoomFactor\u0022:0.25}],\u0022MutedHosts\u0022:[\u0022noisy.example\u0022],\u0022AudioOutputPolicy\u0022:0,\u0022AllowedAudioHosts\u0022:[],\u0022AudioInputPolicy\u0022:0,\u0022AllowedMicrophoneHosts\u0022:[],\u0022BlockedMicrophoneHosts\u0022:[],\u0022AdBlockExceptionHosts\u0022:[\u0022allow.example\u0022],\u0022DismissedSuggestionUrls\u0022:[],\u0022SuggestionUsage\u0022:[],\u0022KeepAwakeHosts\u0022:[],\u0022RecentDownloads\u0022:[],\u0022DarkModeExcludedHosts\u0022:[\u0022light.example\u0022],\u0022CleanShutdown\u0022:true,\u0022WindowPlacement\u0022:null,\u0022MultiViewLayout\u0022:{\u0022Preset\u0022:\u0022Split\u0022,\u0022PaneTabIndices\u0022:[0,1],\u0022FocusedPaneIndex\u0022:1,\u0022HorizontalRatio\u0022:0.78,\u0022VerticalRatio\u0022:0.25}}",
+  "summary": {
+    "searchProviderId": "google",
+    "openTabs": [
+      "https://Example.COM/pinned",
+      "https://example.org/tab2",
+      "https://example.com/pinned"
+    ],
+    "activeTabIndex": null,
+    "pinnedOpenTabCount": 3,
+    "bookmarkCount": 1,
+    "historyCount": 1,
+    "pinnedStartPageLinksCount": 3,
+    "siteZoom": [
+      {
+        "host": "example.com",
+        "zoomFactor": 3
+      },
+      {
+        "host": "tiny.example",
+        "zoomFactor": 0.25
+      }
+    ],
+    "mutedHosts": [
+      "noisy.example"
+    ],
+    "windowPlacement": null,
+    "multiViewLayout": {
+      "preset": "Split",
+      "paneTabIndices": [
+        0,
+        1
+      ],
+      "focusedPaneIndex": 1,
+      "horizontalRatio": 0.78,
+      "verticalRatio": 0.25
+    }
+  },
+  "progressiveShedding": {
+    "ampPadLength": 3900,
+    "preSheddingJsonBytes": 56323567,
+    "saved": true,
+    "persistedJsonBytes": 15015950,
+    "withinLimit": true,
+    "survivingBookmarks": 0,
+    "survivingHistory": 0,
+    "survivingDismissed": 0,
+    "survivingSuggestionUsage": 0,
+    "survivingRecentlyClosed": 0,
+    "survivingNamedSessions": 10
+  },
+  "backupRecovery": {
+    "backupExists": true,
+    "primaryRestoredReadable": true,
+    "recoveredDarkModeEnabled": false,
+    "recoveredActiveTabIndex": 1,
+    "recoveredOpenTabs": [
+      "https://recovered.example.com/tab1",
+      "https://recovered.example.com/tab2"
+    ]
+  },
+  "dirtySkip": {
+    "identicalWriteSkipped": true,
+    "mutatedContentPersisted": true
+  },
+  "fnv1aVectors": [
+    {
+      "base64": "",
+      "fingerprint": 14695981039346656037
+    },
+    {
+      "base64": "DQ==",
+      "fingerprint": 12638157513741680299
+    },
+    {
+      "base64": "DTJXfKHG6w==",
+      "fingerprint": 443885655841510934
+    },
+    {
+      "base64": "DTJXfKHG6xA=",
+      "fingerprint": 13917676343857699602
+    },
+    {
+      "base64": "DTJXfKHG6xA1",
+      "fingerprint": 12798201704114561852
+    },
+    {
+      "base64": "DTJXfKHG6xA1Wn\u002Bkye4TOA==",
+      "fingerprint": 8744426221845243445
+    },
+    {
+      "base64": "DTJXfKHG6xA1Wn\u002Bkye4TOF2Cp8zxFjtgharP9Bk\u002BY4it0vccQWaLsNX6H0RpjrPY/SJHbJG22wAlSm\u002BUud4D",
+      "fingerprint": 359742459948748222
+    },
+    {
+      "base64": "DTJXfKHG6xA1Wn\u002Bkye4TOF2Cp8zxFjtgharP9Bk\u002BY4it0vccQWaLsNX6H0RpjrPY/SJHbJG22wAlSm\u002BUud4DKA==",
+      "fingerprint": 18347058933032377752
+    },
+    {
+      "base64": "DTJXfKHG6xA1Wn\u002Bkye4TOF2Cp8zxFjtgharP9Bk\u002BY4it0vccQWaLsNX6H0RpjrPY/SJHbJG22wAlSm\u002BUud4DKE0=",
+      "fingerprint": 12156556960967617644
+    }
+  ]
+}

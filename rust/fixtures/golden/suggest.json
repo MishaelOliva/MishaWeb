@@ -1,0 +1,679 @@
+{
+  "localSuggestions": [
+    {
+      "query": "git",
+      "topMatchHost": "github.com",
+      "local": [
+        {
+          "keyboardIndex": 0,
+          "source": "OpenTab",
+          "match": "Prefix",
+          "title": "MishaWeb Repo",
+          "detail": "Switch to tab \u00B7 https://github.com/MishaelOliva/MishaWeb",
+          "acceptText": "https://github.com/MishaelOliva/MishaWeb",
+          "navigationTarget": "https://github.com/MishaelOliva/MishaWeb",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Bookmark",
+          "match": "Prefix",
+          "title": "GitHub Dashboard",
+          "detail": "https://github.com/",
+          "acceptText": "https://github.com/",
+          "navigationTarget": "https://github.com/",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "History",
+          "match": "Fuzzy",
+          "title": "Rust Crate Docs",
+          "detail": "https://docs.rs/gpui/latest/gpui/",
+          "acceptText": "https://docs.rs/gpui/latest/gpui/",
+          "navigationTarget": "https://docs.rs/gpui/latest/gpui/",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 3,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cgit\u201D",
+          "detail": "Google search",
+          "acceptText": "git",
+          "navigationTarget": "https://www.google.com/search?q=git",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ],
+      "merged": [
+        {
+          "keyboardIndex": 0,
+          "source": "OpenTab",
+          "match": "Prefix",
+          "title": "MishaWeb Repo",
+          "detail": "Switch to tab \u00B7 https://github.com/MishaelOliva/MishaWeb",
+          "acceptText": "https://github.com/MishaelOliva/MishaWeb",
+          "navigationTarget": "https://github.com/MishaelOliva/MishaWeb",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Bookmark",
+          "match": "Prefix",
+          "title": "GitHub Dashboard",
+          "detail": "https://github.com/",
+          "acceptText": "https://github.com/",
+          "navigationTarget": "https://github.com/",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "Search",
+          "match": "Search",
+          "title": "git live one",
+          "detail": "Google search",
+          "acceptText": "git live one",
+          "navigationTarget": "https://www.google.com/search?q=git%20live%20one",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 3,
+          "source": "Search",
+          "match": "Search",
+          "title": "git live two",
+          "detail": "Google search",
+          "acceptText": "git live two",
+          "navigationTarget": "https://www.google.com/search?q=git%20live%20two",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 4,
+          "source": "Search",
+          "match": "Search",
+          "title": "git live three",
+          "detail": "Google search",
+          "acceptText": "git live three",
+          "navigationTarget": "https://www.google.com/search?q=git%20live%20three",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 5,
+          "source": "History",
+          "match": "Fuzzy",
+          "title": "Rust Crate Docs",
+          "detail": "https://docs.rs/gpui/latest/gpui/",
+          "acceptText": "https://docs.rs/gpui/latest/gpui/",
+          "navigationTarget": "https://docs.rs/gpui/latest/gpui/",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 6,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cgit\u201D",
+          "detail": "Google search",
+          "acceptText": "git",
+          "navigationTarget": "https://www.google.com/search?q=git",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ]
+    },
+    {
+      "query": "rust",
+      "topMatchHost": null,
+      "local": [
+        {
+          "keyboardIndex": 0,
+          "source": "Bookmark",
+          "match": "Prefix",
+          "title": "Rust Book",
+          "detail": "https://doc.rust-lang.org/book/",
+          "acceptText": "https://doc.rust-lang.org/book/",
+          "navigationTarget": "https://doc.rust-lang.org/book/",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "History",
+          "match": "Prefix",
+          "title": "Rust Crate Docs",
+          "detail": "https://docs.rs/gpui/latest/gpui/",
+          "acceptText": "https://docs.rs/gpui/latest/gpui/",
+          "navigationTarget": "https://docs.rs/gpui/latest/gpui/",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Crust\u201D",
+          "detail": "Google search",
+          "acceptText": "rust",
+          "navigationTarget": "https://www.google.com/search?q=rust",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ],
+      "merged": [
+        {
+          "keyboardIndex": 0,
+          "source": "Bookmark",
+          "match": "Prefix",
+          "title": "Rust Book",
+          "detail": "https://doc.rust-lang.org/book/",
+          "acceptText": "https://doc.rust-lang.org/book/",
+          "navigationTarget": "https://doc.rust-lang.org/book/",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Search",
+          "match": "Search",
+          "title": "rust live one",
+          "detail": "Google search",
+          "acceptText": "rust live one",
+          "navigationTarget": "https://www.google.com/search?q=rust%20live%20one",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "Search",
+          "match": "Search",
+          "title": "rust live two",
+          "detail": "Google search",
+          "acceptText": "rust live two",
+          "navigationTarget": "https://www.google.com/search?q=rust%20live%20two",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 3,
+          "source": "Search",
+          "match": "Search",
+          "title": "rust live three",
+          "detail": "Google search",
+          "acceptText": "rust live three",
+          "navigationTarget": "https://www.google.com/search?q=rust%20live%20three",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 4,
+          "source": "History",
+          "match": "Prefix",
+          "title": "Rust Crate Docs",
+          "detail": "https://docs.rs/gpui/latest/gpui/",
+          "acceptText": "https://docs.rs/gpui/latest/gpui/",
+          "navigationTarget": "https://docs.rs/gpui/latest/gpui/",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 5,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Crust\u201D",
+          "detail": "Google search",
+          "acceptText": "rust",
+          "navigationTarget": "https://www.google.com/search?q=rust",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ]
+    },
+    {
+      "query": "pink",
+      "topMatchHost": "pink.example.org",
+      "local": [
+        {
+          "keyboardIndex": 0,
+          "source": "Bookmark",
+          "match": "Prefix",
+          "title": "Pink Palette",
+          "detail": "https://pink.example.org/palette",
+          "acceptText": "https://pink.example.org/palette",
+          "navigationTarget": "https://pink.example.org/palette",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cpink\u201D",
+          "detail": "Google search",
+          "acceptText": "pink",
+          "navigationTarget": "https://www.google.com/search?q=pink",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ],
+      "merged": [
+        {
+          "keyboardIndex": 0,
+          "source": "Bookmark",
+          "match": "Prefix",
+          "title": "Pink Palette",
+          "detail": "https://pink.example.org/palette",
+          "acceptText": "https://pink.example.org/palette",
+          "navigationTarget": "https://pink.example.org/palette",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Search",
+          "match": "Search",
+          "title": "pink live one",
+          "detail": "Google search",
+          "acceptText": "pink live one",
+          "navigationTarget": "https://www.google.com/search?q=pink%20live%20one",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "Search",
+          "match": "Search",
+          "title": "pink live two",
+          "detail": "Google search",
+          "acceptText": "pink live two",
+          "navigationTarget": "https://www.google.com/search?q=pink%20live%20two",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 3,
+          "source": "Search",
+          "match": "Search",
+          "title": "pink live three",
+          "detail": "Google search",
+          "acceptText": "pink live three",
+          "navigationTarget": "https://www.google.com/search?q=pink%20live%20three",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 4,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cpink\u201D",
+          "detail": "Google search",
+          "acceptText": "pink",
+          "navigationTarget": "https://www.google.com/search?q=pink",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ]
+    },
+    {
+      "query": "dismissed",
+      "topMatchHost": null,
+      "local": [
+        {
+          "keyboardIndex": 0,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cdismissed\u201D",
+          "detail": "Google search",
+          "acceptText": "dismissed",
+          "navigationTarget": "https://www.google.com/search?q=dismissed",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ],
+      "merged": [
+        {
+          "keyboardIndex": 0,
+          "source": "Search",
+          "match": "Search",
+          "title": "dismissed live one",
+          "detail": "Google search",
+          "acceptText": "dismissed live one",
+          "navigationTarget": "https://www.google.com/search?q=dismissed%20live%20one",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Search",
+          "match": "Search",
+          "title": "dismissed live two",
+          "detail": "Google search",
+          "acceptText": "dismissed live two",
+          "navigationTarget": "https://www.google.com/search?q=dismissed%20live%20two",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "Search",
+          "match": "Search",
+          "title": "dismissed live three",
+          "detail": "Google search",
+          "acceptText": "dismissed live three",
+          "navigationTarget": "https://www.google.com/search?q=dismissed%20live%20three",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 3,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cdismissed\u201D",
+          "detail": "Google search",
+          "acceptText": "dismissed",
+          "navigationTarget": "https://www.google.com/search?q=dismissed",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ]
+    },
+    {
+      "query": "docs.rs",
+      "topMatchHost": "docs.rs",
+      "local": [
+        {
+          "keyboardIndex": 0,
+          "source": "History",
+          "match": "Prefix",
+          "title": "Rust Crate Docs",
+          "detail": "https://docs.rs/gpui/latest/gpui/",
+          "acceptText": "https://docs.rs/gpui/latest/gpui/",
+          "navigationTarget": "https://docs.rs/gpui/latest/gpui/",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cdocs.rs\u201D",
+          "detail": "Google search",
+          "acceptText": "docs.rs",
+          "navigationTarget": "https://www.google.com/search?q=docs.rs",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ],
+      "merged": [
+        {
+          "keyboardIndex": 0,
+          "source": "History",
+          "match": "Prefix",
+          "title": "Rust Crate Docs",
+          "detail": "https://docs.rs/gpui/latest/gpui/",
+          "acceptText": "https://docs.rs/gpui/latest/gpui/",
+          "navigationTarget": "https://docs.rs/gpui/latest/gpui/",
+          "isTopMatch": true,
+          "isSearchHistory": false,
+          "isSearch": false
+        },
+        {
+          "keyboardIndex": 1,
+          "source": "Search",
+          "match": "Search",
+          "title": "docs.rs live one",
+          "detail": "Google search",
+          "acceptText": "docs.rs live one",
+          "navigationTarget": "https://www.google.com/search?q=docs.rs%20live%20one",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 2,
+          "source": "Search",
+          "match": "Search",
+          "title": "docs.rs live two",
+          "detail": "Google search",
+          "acceptText": "docs.rs live two",
+          "navigationTarget": "https://www.google.com/search?q=docs.rs%20live%20two",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 3,
+          "source": "Search",
+          "match": "Search",
+          "title": "docs.rs live three",
+          "detail": "Google search",
+          "acceptText": "docs.rs live three",
+          "navigationTarget": "https://www.google.com/search?q=docs.rs%20live%20three",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        },
+        {
+          "keyboardIndex": 4,
+          "source": "Search",
+          "match": "Search",
+          "title": "Search Google for \u201Cdocs.rs\u201D",
+          "detail": "Google search",
+          "acceptText": "docs.rs",
+          "navigationTarget": "https://www.google.com/search?q=docs.rs",
+          "isTopMatch": false,
+          "isSearchHistory": false,
+          "isSearch": true
+        }
+      ]
+    }
+  ],
+  "searchPrivacyProbes": [
+    {
+      "query": "rust gpui",
+      "sentNetworkRequest": true,
+      "returnedCount": 2
+    },
+    {
+      "query": "https://private.example.com/token?secret=1",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "http://127.0.0.1:8080/admin",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "localhost:3000",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "192.168.1.1",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "about:blank",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "misha://start",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "javascript:alert(1)",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    },
+    {
+      "query": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+      "sentNetworkRequest": false,
+      "returnedCount": 0
+    }
+  ],
+  "commandRankings": [
+    {
+      "query": "",
+      "ranked": [
+        {
+          "title": "New Tab",
+          "source": "BrowserCommand",
+          "url": null,
+          "matchClass": "Empty",
+          "quality": 0
+        },
+        {
+          "title": "New Private Window",
+          "source": "BrowserCommand",
+          "url": null,
+          "matchClass": "Empty",
+          "quality": 0
+        },
+        {
+          "title": "GitLab",
+          "source": "OpenTab",
+          "url": "https://gitlab.com/",
+          "matchClass": "Empty",
+          "quality": 0
+        },
+        {
+          "title": "GitHub",
+          "source": "OpenTab",
+          "url": "https://github.com/",
+          "matchClass": "Empty",
+          "quality": 0
+        },
+        {
+          "title": "Git Cheat Sheet",
+          "source": "Favorite",
+          "url": "https://git-scm.com/docs",
+          "matchClass": "Empty",
+          "quality": 0
+        },
+        {
+          "title": "History: Git",
+          "source": "History",
+          "url": "https://git-scm.com/",
+          "matchClass": "Empty",
+          "quality": 0
+        }
+      ]
+    },
+    {
+      "query": "git",
+      "ranked": [
+        {
+          "title": "GitLab",
+          "source": "OpenTab",
+          "url": "https://gitlab.com/",
+          "matchClass": "Prefix",
+          "quality": 0
+        },
+        {
+          "title": "GitHub",
+          "source": "OpenTab",
+          "url": "https://github.com/",
+          "matchClass": "Prefix",
+          "quality": 0
+        },
+        {
+          "title": "Git Cheat Sheet",
+          "source": "Favorite",
+          "url": "https://git-scm.com/docs",
+          "matchClass": "Prefix",
+          "quality": 0
+        },
+        {
+          "title": "History: Git",
+          "source": "History",
+          "url": "https://git-scm.com/",
+          "matchClass": "Prefix",
+          "quality": 1
+        }
+      ]
+    },
+    {
+      "query": "new",
+      "ranked": [
+        {
+          "title": "New Tab",
+          "source": "BrowserCommand",
+          "url": null,
+          "matchClass": "Prefix",
+          "quality": 0
+        },
+        {
+          "title": "New Private Window",
+          "source": "BrowserCommand",
+          "url": null,
+          "matchClass": "Prefix",
+          "quality": 0
+        }
+      ]
+    },
+    {
+      "query": "gith",
+      "ranked": [
+        {
+          "title": "GitHub",
+          "source": "OpenTab",
+          "url": "https://github.com/",
+          "matchClass": "Prefix",
+          "quality": 0
+        },
+        {
+          "title": "Git Cheat Sheet",
+          "source": "Favorite",
+          "url": "https://git-scm.com/docs",
+          "matchClass": "Subsequence",
+          "quality": 0
+        }
+      ]
+    }
+  ]
+}

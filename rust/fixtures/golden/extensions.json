@@ -1,0 +1,166 @@
+{
+  "storeParsing": [
+    {
+      "input": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "parsedId": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "isStoreOrigin": false,
+      "listingId": null,
+      "downloadId": null
+    },
+    {
+      "input": "CJPALHDLNBPAFIAMEJDNHCPHJBKEIAGM",
+      "parsedId": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "isStoreOrigin": false,
+      "listingId": null,
+      "downloadId": null
+    },
+    {
+      "input": "https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "parsedId": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "isStoreOrigin": true,
+      "listingId": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "downloadId": null
+    },
+    {
+      "input": "https://chrome.google.com/webstore/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "parsedId": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "isStoreOrigin": true,
+      "listingId": "cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "downloadId": null
+    },
+    {
+      "input": "https://clients2.google.com/service/update2/crx?response=redirect\u0026x=id%3Dcjpalhdlnbpafiamejdnhcphjbkeiagm%26uc",
+      "parsedId": null,
+      "isStoreOrigin": false,
+      "listingId": null,
+      "downloadId": "cjpalhdlnbpafiamejdnhcphjbkeiagm"
+    },
+    {
+      "input": "https://evil.example/detail/cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "parsedId": null,
+      "isStoreOrigin": false,
+      "listingId": null,
+      "downloadId": null
+    },
+    {
+      "input": "not-an-id",
+      "parsedId": null,
+      "isStoreOrigin": false,
+      "listingId": null,
+      "downloadId": null
+    }
+  ],
+  "installMatching": [
+    {
+      "pageUrl": "https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm",
+      "requestUrl": "https://clients2.google.com/service/update2/crx?response=redirect\u0026prodversion=132.0.0.0\u0026acceptformat=crx2,crx3\u0026x=id%3Dcjpalhdlnbpafiamejdnhcphjbkeiagm%26installsource%3Dondemand%26uc",
+      "matchedId": "cjpalhdlnbpafiamejdnhcphjbkeiagm"
+    },
+    {
+      "pageUrl": "https://example.com/",
+      "requestUrl": "https://clients2.google.com/service/update2/crx?response=redirect\u0026prodversion=132.0.0.0\u0026acceptformat=crx2,crx3\u0026x=id%3Dcjpalhdlnbpafiamejdnhcphjbkeiagm%26installsource%3Dondemand%26uc",
+      "matchedId": null
+    }
+  ],
+  "versionPairs": [
+    {
+      "left": "1.10.0",
+      "right": "1.9.99",
+      "comparison": 1
+    },
+    {
+      "left": "2",
+      "right": "2.0.0.0",
+      "comparison": 0
+    },
+    {
+      "left": "1.0.0",
+      "right": "1.0.1",
+      "comparison": -1
+    }
+  ],
+  "updateEvaluations": [
+    {
+      "scenario": "same_caps_upgrade",
+      "isUpdate": true,
+      "addedCapabilities": []
+    },
+    {
+      "scenario": "expanded_caps_upgrade",
+      "isUpdate": true,
+      "addedCapabilities": [
+        "tabs"
+      ]
+    },
+    {
+      "scenario": "downgrade_rejected",
+      "isUpdate": false,
+      "addedCapabilities": []
+    }
+  ],
+  "pathSafety": [
+    {
+      "relativePath": "popup.html",
+      "isSafe": true
+    },
+    {
+      "relativePath": "assets/icon.png",
+      "isSafe": true
+    },
+    {
+      "relativePath": "../escaped.txt",
+      "isSafe": false
+    },
+    {
+      "relativePath": "..\\escaped.txt",
+      "isSafe": false
+    },
+    {
+      "relativePath": "C:\\Windows\\win.ini",
+      "isSafe": false
+    },
+    {
+      "relativePath": "",
+      "isSafe": false
+    }
+  ],
+  "crxVectors": [
+    {
+      "name": "signed_crx2",
+      "base64": "Q3IyNAIAAAAmAQAAAAEAADCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALS9QoASLkIZ0gUzEjnkDGO7yul0BKRZ1SvKqcBWLiUjw7DQiJZTFWcqJCVICzD3yXi12fNLaFxYApOnkgrBRPoVPRj2gEts52nH\u002BGji6Xj/bGe53sZg\u002Bz5QtBT2OCjKt2MDNRdgHpJCLNG2kNWbzykwfpWVt9kB05nPadY7yT/Gr3ap1BIiRfq/x4uFEyVWX3UEMAQnJDtksmmLdTgf1P6dIkaAIrPRh6uSgSt/\u002Bym6mg/UfyBzo6uLCsHXAjdWAAmWXhlMESgIE6vcO1dUv7N67P9tfjA0Zq/nSN7qnopO\u002BJ8n8YX6N\u002BPaWZDOiWa3lejuTA1kw8/NiuSMHZMnIMUCAwEAAWMKwLX11AQPOCK\u002BUFu2EEe\u002Bzt0C3Uv\u002Bx4j14mBDMxk8MR6WC/l/a82dPk6UC/F59sESVOdk1qmG4cmMles/Q0CJP72QrXNLBq9M3VSPCkjzjlbjrBt9sah8eho2bvVBQXHFBPJlLgN73Dm/xlVNRxIYPJPOFmpAtdA0RSIJpnMvp0So2wK8BlFuhbZSFU5/aZG\u002BYwXtsXJpElMypA3vWRvUGmhMpisan5zF53F8ydmhhMRm3\u002BybTxQTkipxURauaFGoQs7\u002BrIhMXrx801KikZWoSFJgEiKRctqsmKManr/wDe6y2OC3Wszmvy\u002Bcx2u0kAkZjFRcR934Xi3BcyivoXJQSwMEFAAGAAgAOn2RXU3wvQtVAAAAWwAAAA0AAABtYW5pZmVzdC5qc29uqlbKTczLTEstLokvSy0qzszPU7Iy1lHKS8xNVbJScg6KUHDLrCgpLUpV0lGCK1Ay0jPQM1DSUcovKMnMzyuOL0hMBymHcvUySnJzlGoBAAAA//8DAFBLAwQUAAYACAA6fZFdmGGUvSwAAAAkAAAACgAAAGNvbnRlbnQuanNKz8lPSswJycgs1ouPz80szkh0Lqpwy6woKS1KVbBVKCkqTbUGAAAA//8DAFBLAwQUAAYACAA6fZFdtWJV/CkAAAAlAAAADAAAAG9wdGlvbnMuaHRtbLJRTMlPLqksSFXIKMnNsbMpySzJSbXzLyjJzM8rttGHcAEAAAD//wMAUEsBAhQAFAAGAAgAOn2RXU3wvQtVAAAAWwAAAA0AAAAAAAAAAAAAAAAAAAAAAG1hbmlmZXN0Lmpzb25QSwECFAAUAAYACAA6fZFdmGGUvSwAAAAkAAAACgAAAAAAAAAAAAAAAACAAAAAY29udGVudC5qc1BLAQIUABQABgAIADp9kV21YlX8KQAAACUAAAAMAAAAAAAAAAAAAAAAANQAAABvcHRpb25zLmh0bWxQSwUGAAAAAAMAAwCtAAAAJwEAAAAA",
+      "version": 2,
+      "zipOffset": 566,
+      "signatureValid": true
+    },
+    {
+      "name": "signed_crx3",
+      "base64": "Q3IyNAMAAABFAgAAEqwECqYCMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtL1CgBIuQhnSBTMSOeQMY7vK6XQEpFnVK8qpwFYuJSPDsNCIllMVZyokJUgLMPfJeLXZ80toXFgCk6eSCsFE\u002BhU9GPaAS2znacf4aOLpeP9sZ7nexmD7PlC0FPY4KMq3YwM1F2AekkIs0baQ1ZvPKTB\u002BlZW32QHTmc9p1jvJP8avdqnUEiJF\u002Br/Hi4UTJVZfdQQwBCckO2SyaYt1OB/U/p0iRoAis9GHq5KBK3/7KbqaD9R/IHOjq4sKwdcCN1YACZZeGUwRKAgTq9w7V1S/s3rs/21\u002BMDRmr\u002BdI3uqeik74nyfxhfo349pZkM6JZreV6O5MDWTDz82K5IwdkycgxQIDAQABEoACfu8Udbq0mtkYj1j6VBPxUgFOLKgQe/MQ1QbTQGtsOIxmVGhpamRIAzIG5Dlgfgef6KlmH\u002Bw6EQO3r5xxNm042gmYgRmYJeVDRJVp7DDsKYCmQR3IDP175DwEB\u002BDnUWfEZ1aDlUXMKjiA7qpYY\u002Blx1Cn\u002BPokMqMgWwWQPiFm1Wk6gRO5lEzMBrEm0PAU1TMUZ4uWOxG1HrDQWvlYB1mgORFs8t4k0hWxr8ACQJzCEbOSLAy2v1pOiBHr1QHsKfC\u002Bdmnq\u002BvtbThL59brRiqVQ5arFlCH7/hhTsCNQ55FnwsfrpFl5vyMFbpIV7Or\u002BAdlbzxxiY0Dd1VwtrnbEFFsbO04LxBBIKEBaI0xZqQjiOqwACrhB2qZ1QSwMEFAAGAAgAOn2RXU3wvQtVAAAAWwAAAA0AAABtYW5pZmVzdC5qc29uqlbKTczLTEstLokvSy0qzszPU7Iy1lHKS8xNVbJScg6KUHDLrCgpLUpV0lGCK1Ay0jPQM1DSUcovKMnMzyuOL0hMBymHcvUySnJzlGoBAAAA//8DAFBLAwQUAAYACAA6fZFdmGGUvSwAAAAkAAAACgAAAGNvbnRlbnQuanNKz8lPSswJycgs1ouPz80szkh0Lqpwy6woKS1KVbBVKCkqTbUGAAAA//8DAFBLAwQUAAYACAA6fZFdtWJV/CkAAAAlAAAADAAAAG9wdGlvbnMuaHRtbLJRTMlPLqksSFXIKMnNsbMpySzJSbXzLyjJzM8rttGHcAEAAAD//wMAUEsBAhQAFAAGAAgAOn2RXU3wvQtVAAAAWwAAAA0AAAAAAAAAAAAAAAAAAAAAAG1hbmlmZXN0Lmpzb25QSwECFAAUAAYACAA6fZFdmGGUvSwAAAAkAAAACgAAAAAAAAAAAAAAAACAAAAAY29udGVudC5qc1BLAQIUABQABgAIADp9kV21YlX8KQAAACUAAAAMAAAAAAAAAAAAAAAAANQAAABvcHRpb25zLmh0bWxQSwUGAAAAAAMAAwCtAAAAJwEAAAAA",
+      "version": 3,
+      "zipOffset": 593,
+      "signatureValid": true
+    },
+    {
+      "name": "tampered_crx3",
+      "base64": "Q3IyNAMAAABFAgAAEqwECqYCMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtL1CgBIuQhnSBTMSOeQMY7vK6XQEpFnVK8qpwFYuJSPDsNCIllMVZyokJUgLMPfJeLXZ80toXFgCk6eSCsFE\u002BhU9GPaAS2znacf4aOLpeP9sZ7nexmD7PlC0FPY4KMq3YwM1F2AekkIs0baQ1ZvPKTB\u002BlZW32QHTmc9p1jvJP8avdqnUEiJF\u002Br/Hi4UTJVZfdQQwBCckO2SyaYt1OB/U/p0iRoAis9GHq5KBK3/7KbqaD9R/IHOjq4sKwdcCN1YACZZeGUwRKAgTq9w7V1S/s3rs/21\u002BMDRmr\u002BdI3uqeik74nyfxhfo349pZkM6JZreV6O5MDWTDz82K5IwdkycgxQIDAQABEoACfu8Udbq0mtkYj1j6VBPxUgFOLKgQe/MQ1QbTQGtsOIxmVGhpamRIAzIG5Dlgfgef6KlmH\u002Bw6EQO3r5xxNm042gmYgRmYJeVDRJVp7DDsKYCmQR3IDP175DwEB\u002BDnUWfEZ1aDlUXMKjiA7qpYY\u002Blx1Cn\u002BPokMqMgWwWQPiFm1Wk6gRO5lEzMBrEm0PAU1TMUZ4uWOxG1HrDQWvlYB1mgORFs8t4k0hWxr8ACQJzCEbOSLAy2v1pOiBHr1QHsKfC\u002Bdmnq\u002BvtbThL59brRiqVQ5arFlCH7/hhTsCNQ55FnwsfrpFl5vyMFbpIV7Or\u002BAdlbzxxiY0Dd1VwtrnbEFFsbO04LxBBIKEBaI0xZqQjiOqwACrhB2qZ1QSwMEFAAGAAgAOn2RXU3wvQtVAAAAWwAAAA0AAABtYW5pZmVzdC5qc29uqlbKTczLTEstLokvSy0qzszPU7Iy1lHKS8xNVbJScg6KUHDLrCgpLUpV0lGCK1Ay0jPQM1DSUcovKMnMzyuOL0hMBymHcvUySnJzlGoBAAAA//8DAFBLAwQUAAYACAA6fZFdmGGUvSwAAAAkAAAACgAAAGNvbnRlbnQuanNKz8lPSswJycgs1ouPz80szkh0Lqpwy6woKS1KVbBVKCkqTbUGAAAA//8DAFBLAwQUAAYACAA6fZFdtWJV/CkAAAAlAAAADAAAAG9wdGlvbnMuaHRtbLJRTMlPLqksSFXIKMnNsbMpySzJSbXzLyjJzM8rttGHcAEAAAD//wMAUEsBAhQAFAAGAAgAOn2RXU3wvQtVAAAAWwAAAA0AAAAAAAAAAAAAAAAAAAAAAG1hbmlmZXN0Lmpzb25QSwECFAAUAAYACAA6fZFdmGGUvSwAAAAkAAAACgAAAAAAAAAAAAAAAACAAAAAY29udGVudC5qc1BLAQIUABQABgAIADp9kV21YlX8KQAAACUAAAAMAAAAAAAAAAAAAAAAANQAAABvcHRpb25zLmh0bWxQSwUGAAAAAAMAAwCtAAAAJwEAAAAB",
+      "version": 3,
+      "zipOffset": 593,
+      "signatureValid": false
+    }
+  ],
+  "userScriptMatches": [
+    {
+      "url": "https://docs.example.com/docs/intro",
+      "matchedKeys": [
+        "C:\\Users\\Mei\\AppData\\Local\\Temp\\MishaWeb-GoldenExport-16304-4c7f0c38250645debf49717a9022e22e\\userscripts\\sample.user.js|639330901130025597|172"
+      ]
+    },
+    {
+      "url": "https://admin.example.com/docs/secret",
+      "matchedKeys": []
+    },
+    {
+      "url": "https://other.org/docs/intro",
+      "matchedKeys": []
+    }
+  ]
+}

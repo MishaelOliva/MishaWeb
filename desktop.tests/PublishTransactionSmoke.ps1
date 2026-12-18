@@ -340,9 +340,14 @@ try {
 
     # 4. Test-ReleaseOutput negative & positive validation checks
     $script:useRealPayloadNames = $true
-    [xml] $projXml = Get-Content -Raw -LiteralPath (Join-Path $sourceRepositoryRoot 'desktop\MishaWeb.csproj')
-    $script:ProductVersion = [string] (@($projXml.Project.PropertyGroup.Version)[0])
-    $script:TargetFramework = [string] (@($projXml.Project.PropertyGroup.TargetFramework)[0])
+    $cargoManifestPath = Join-Path $sourceRepositoryRoot 'rust\Cargo.toml'
+    $cargoMeta = Get-ReleaseMetadata `
+        -ProjectPath $cargoManifestPath `
+        -PackagePath (Join-Path $sourceRepositoryRoot 'package.json') `
+        -InstallScriptPath $installScriptPath `
+        -InstallBatPath $installBatPath
+    $script:ProductVersion = $cargoMeta.ProductVersion
+    $script:TargetFramework = $cargoMeta.TargetFramework
     $script:RequireSignature = $false
     Import-AstFunction -Ast $publishAst -FunctionName 'Assert-X64Executable'
 
@@ -350,14 +355,14 @@ try {
     New-Item -ItemType Directory -Path $validationDir | Out-Null
     $fdDefinition = [pscustomobject]@{
         OutputPath = $validationDir
-        SelfContained = $false
-        DeploymentMode = 'framework-dependent'
-        RequiresDesktopRuntime = $true
+        SelfContained = $true
+        DeploymentMode = 'phoenix-native'
+        RequiresDesktopRuntime = $false
         AllowUnrelatedFiles = $false
         MaximumExecutableBytes = 16777216
     }
 
-    $builtExeCandidate = Join-Path $sourceRepositoryRoot 'desktop\bin\Release\net10.0-windows\win-x64\MishaWeb.exe'
+    $builtExeCandidate = Join-Path $sourceRepositoryRoot 'rust\target\release\misha-app.exe'
     $hasBuiltExe = Test-Path -LiteralPath $builtExeCandidate -PathType Leaf
     if ($hasBuiltExe) {
         Copy-Item -LiteralPath $builtExeCandidate -Destination (Join-Path $validationDir 'MishaWeb.exe') -Force
@@ -365,7 +370,7 @@ try {
     else {
         Set-Content -NoNewline -LiteralPath (Join-Path $validationDir 'MishaWeb.exe') -Value 'stub-exe'
     }
-    Add-ReleaseMetadata -StagingPath $validationDir -Definition $fdDefinition -SdkVersion '10.0.103'
+    Add-ReleaseMetadata -StagingPath $validationDir -Definition $fdDefinition -SdkVersion 'rust-phoenix'
 
     if ($hasBuiltExe) {
         $verifiedOut = Invoke-RealTestReleaseOutput -OutputPath $validationDir -Definition $fdDefinition
@@ -457,7 +462,7 @@ try {
     Assert-True -Condition ($batText -notmatch 'raw\.githubusercontent\.com/.+/(main|master)/') -Message 'Install-MishaWeb.bat still references unpinned main/master branch URLs.'
 
     # 6. Installer ReleaseTag & package version drift gate checks
-    $sourceProjectPath = Join-Path $sourceRepositoryRoot 'desktop\MishaWeb.csproj'
+    $sourceProjectPath = Join-Path $sourceRepositoryRoot 'rust\Cargo.toml'
     $sourcePackagePath = Join-Path $sourceRepositoryRoot 'package.json'
     $liveMeta = Get-ReleaseMetadata `
         -ProjectPath $sourceProjectPath `

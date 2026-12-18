@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "1.0",
+  "sourceVersion": "2.6.0",
+  "totalFiles": 6,
+  "totalCases": 216,
+  "files": [
+    {
+      "fileName": "policy.json",
+      "byteSize": 19905,
+      "sections": {
+        "resolveAddress": 17,
+        "urlSafety": 8,
+        "highRiskDownloads": 10,
+        "normalizeHosts": 7,
+        "urlEquals": 5,
+        "startupArgs": 5,
+        "publicSuffix": 10,
+        "textSafety": 4,
+        "cleanLinks": 5,
+        "communicationCompatibility": 3,
+        "websiteTheme": 2,
+        "sitePreferences": 5
+      },
+      "totalCases": 81
+    },
+    {
+      "fileName": "adblock.json",
+      "byteSize": 17856,
+      "sections": {
+        "fallbackEvaluations": 7,
+        "customEvaluations": 30,
+        "categorizedEvaluations": 5,
+        "cosmeticOutputs": 6,
+        "navigationCases": 3,
+        "regexChecks": 3,
+        "resourceTypeMappings": 13
+      },
+      "totalCases": 67
+    },
+    {
+      "fileName": "state.json",
+      "byteSize": 7543,
+      "sections": {
+        "normalizationRoundTrip": 1,
+        "progressiveShedding": 1,
+        "backupRecovery": 1,
+        "dirtySkip": 1,
+        "fnv1aVectors": 9
+      },
+      "totalCases": 13
+    },
+    {
+      "fileName": "tabs_layout.json",
+      "byteSize": 18926,
+      "sections": {
+        "sweepScenarios": 4,
+        "mruSequence": 1,
+        "layoutCases": 4,
+        "stateTransitions": 1
+      },
+      "totalCases": 10
+    },
+    {
+      "fileName": "suggest.json",
+      "byteSize": 20655,
+      "sections": {
+        "localSuggestions": 5,
+        "searchPrivacyProbes": 9,
+        "commandRankings": 4
+      },
+      "totalCases": 18
+    },
+    {
+      "fileName": "extensions.json",
+      "byteSize": 8803,
+      "sections": {
+        "storeParsing": 7,
+        "installMatching": 2,
+        "versionPairs": 3,
+        "updateEvaluations": 3,
+        "pathSafety": 6,
+        "crxVectors": 3,
+        "userScriptMatches": 3
+      },
+      "totalCases": 27
+    }
+  ]
+}

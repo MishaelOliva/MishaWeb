@@ -38,3 +38,6 @@ web/
 .kilo/
 .opencode/
 AGENTS.md
+
+# Rust workspace build artifacts
+rust/target/

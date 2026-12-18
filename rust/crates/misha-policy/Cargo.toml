@@ -1,0 +1,18 @@
+[package]
+name = "misha-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure Rust browser policies, URL resolution, PSL, text safety, and site preferences."
+
+[dependencies]
+idna.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+url.workspace = true
+
+[build-dependencies]
+idna.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

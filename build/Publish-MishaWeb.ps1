@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('FrameworkDependent', 'Portable', 'OneClick')]
-    [string] $Mode = 'FrameworkDependent',
+    [ValidateSet('Phoenix', 'FrameworkDependent', 'Portable', 'OneClick')]
+    [string] $Mode = 'Phoenix',
 
     [switch] $SkipChecks,
 
@@ -186,6 +186,16 @@ function Get-ReleaseDefinition {
                 MaximumExecutableBytes = 16777216
             }
         }
+        'Phoenix' {
+            return [pscustomobject]@{
+                OutputPath = $repositoryRoot
+                SelfContained = $true
+                DeploymentMode = 'phoenix-native'
+                RequiresDesktopRuntime = $false
+                AllowUnrelatedFiles = $true
+                MaximumExecutableBytes = 16777216
+            }
+        }
         default {
             throw "Unsupported release mode '$SelectedMode'."
         }
@@ -278,18 +288,30 @@ function Get-ReleaseMetadata {
         [Parameter(Mandatory = $true)][string] $InstallBatPath
     )
 
-    [xml] $projectXml = Get-Content -Raw -LiteralPath $ProjectPath
-    $productVersion = [string] (@($projectXml.Project.PropertyGroup.Version)[0])
-    $targetFramework = [string] (@($projectXml.Project.PropertyGroup.TargetFramework)[0])
+    $projectXml = $null
+    $productVersion = ''
+    $targetFramework = 'native-win-x64'
+    if ($ProjectPath.EndsWith('.csproj', [System.StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $ProjectPath -PathType Leaf)) {
+        [xml] $projectXml = Get-Content -Raw -LiteralPath $ProjectPath
+        $productVersion = [string] (@($projectXml.Project.PropertyGroup.Version)[0])
+        $targetFramework = [string] (@($projectXml.Project.PropertyGroup.TargetFramework)[0])
+        if ($targetFramework -ne 'net10.0-windows') {
+            throw "Release project must target net10.0-windows; found '$targetFramework'."
+        }
+    }
+    else {
+        $cargoText = Get-Content -Raw -LiteralPath $ProjectPath
+        $verMatch = [regex]::Match($cargoText, '(?m)^\s*version\s*=\s*"(?<ver>[^"]+)"\s*$')
+        if ($verMatch.Success) {
+            $productVersion = $verMatch.Groups['ver'].Value
+        }
+    }
     $packageMetadata = Get-Content -Raw -LiteralPath $PackagePath | ConvertFrom-Json
     if ([string]::IsNullOrWhiteSpace($productVersion) -or [string]::IsNullOrWhiteSpace($targetFramework)) {
         throw 'Project version or target framework metadata is missing.'
     }
     if ($packageMetadata.version -ne $productVersion) {
         throw "package.json version '$($packageMetadata.version)' does not match project version '$productVersion'."
-    }
-    if ($targetFramework -ne 'net10.0-windows') {
-        throw "Release project must target net10.0-windows; found '$targetFramework'."
     }
 
     $expectedReleaseTag = "v$productVersion"
@@ -338,7 +360,8 @@ function Test-ReleaseOutput {
     }
 
     Assert-NoReparseTree -Path $OutputPath
-    $payloadNames = @(Get-PayloadNames -SelfContained $Definition.SelfContained)
+    $includeDotNetNotices = [bool] $Definition.SelfContained -and ($Definition.DeploymentMode -ne 'phoenix-native')
+    $payloadNames = @(Get-PayloadNames -SelfContained $includeDotNetNotices)
     $releaseNames = @($payloadNames + $manifestName + $checksumName)
 
     foreach ($name in $releaseNames) {
@@ -466,9 +489,11 @@ function Test-ReleaseOutput {
         throw "Executable size $($exeRecord.bytes) exceeds the $($Definition.MaximumExecutableBytes)-byte budget for $($Definition.DeploymentMode)."
     }
     Assert-X64Executable -Path $exePath
-    $versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
-    if ($versionInfo.ProductVersion -ne $script:ProductVersion -or $versionInfo.FileVersion -ne "$($script:ProductVersion).0") {
-        throw 'Executable product/file version does not match project metadata.'
+    if ($Definition.DeploymentMode -ne 'phoenix-native') {
+        $versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exePath)
+        if ($versionInfo.ProductVersion -ne $script:ProductVersion -or $versionInfo.FileVersion -ne "$($script:ProductVersion).0") {
+            throw 'Executable product/file version does not match project metadata.'
+        }
     }
 
     $signatureStatus = (Get-AuthenticodeSignature -LiteralPath $exePath).Status.ToString()
@@ -499,7 +524,8 @@ function Add-ReleaseMetadata {
 
     Copy-Item -LiteralPath $noticeSourcePath -Destination (Join-Path $StagingPath 'THIRD-PARTY-NOTICES.txt')
 
-    if ($Definition.SelfContained) {
+    $includeDotNetNotices = [bool] $Definition.SelfContained -and ($Definition.DeploymentMode -ne 'phoenix-native')
+    if ($includeDotNetNotices) {
         $dotnetCommand = Get-Command dotnet -ErrorAction Stop
         $dotnetRoot = Split-Path -Parent $dotnetCommand.Source
         $dotnetLicense = Join-Path $dotnetRoot 'LICENSE.txt'
@@ -512,7 +538,7 @@ function Add-ReleaseMetadata {
         Copy-Item -LiteralPath $dotnetNotices -Destination (Join-Path $StagingPath 'DOTNET-THIRD-PARTY-NOTICES.txt')
     }
 
-    $payloadNames = @(Get-PayloadNames -SelfContained $Definition.SelfContained)
+    $payloadNames = @(Get-PayloadNames -SelfContained $includeDotNetNotices)
     $artifactRecords = @($payloadNames | ForEach-Object { Get-FileRecord -Directory $StagingPath -Name $_ })
     $exePath = Join-Path $StagingPath 'MishaWeb.exe'
     $signatureStatus = (Get-AuthenticodeSignature -LiteralPath $exePath).Status.ToString()
@@ -727,25 +753,32 @@ function Move-OneClickRelease {
 }
 
 [void] (Assert-ExactPath -Candidate $scriptPath -Expected (Join-Path $buildRoot 'Publish-MishaWeb.ps1') -Label 'Release script')
-[void] (Assert-ExactPath -Candidate $projectPath -Expected (Join-Path $repositoryRoot 'desktop\MishaWeb.csproj') -Label 'Desktop project')
-[void] (Assert-ExactPath -Candidate $testProjectPath -Expected (Join-Path $repositoryRoot 'desktop.tests\MishaWeb.SmokeTests.csproj') -Label 'Test project')
-foreach ($requiredPath in @(
-    $projectPath,
-    $testProjectPath,
+$cargoManifestPath = [System.IO.Path]::GetFullPath((Join-Path $repositoryRoot 'rust\Cargo.toml'))
+$metadataProjectPath = if ($Mode -eq 'Phoenix' -or -not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
+    $cargoManifestPath
+} else {
+    $projectPath
+}
+$requiredInputs = @(
+    $metadataProjectPath,
     $publishTransactionTestPath,
     $packagePath,
     $installScriptPath,
     $installBatPath,
     $noticeSourcePath,
     $dependencyInventoryPath
-)) {
+)
+if ($Mode -ne 'Phoenix') {
+    $requiredInputs += $testProjectPath
+}
+foreach ($requiredPath in $requiredInputs) {
     if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
         throw "Required release input '$requiredPath' does not exist."
     }
 }
 
 $releaseMetadata = Get-ReleaseMetadata `
-    -ProjectPath $projectPath `
+    -ProjectPath $metadataProjectPath `
     -PackagePath $packagePath `
     -InstallScriptPath $installScriptPath `
     -InstallBatPath $installBatPath
@@ -753,6 +786,7 @@ $projectXml = $releaseMetadata.ProjectXml
 $script:ProductVersion = $releaseMetadata.ProductVersion
 $script:TargetFramework = $releaseMetadata.TargetFramework
 
+if ($null -ne $projectXml) {
 $webView2References = @($projectXml.Project.ItemGroup.PackageReference |
     Where-Object { $_.Include -eq 'Microsoft.Web.WebView2' })
 if ($webView2References.Count -ne 1) {
@@ -786,9 +820,10 @@ foreach ($entry in @(
         throw "The $($entry.Label) must appear exactly once and match Microsoft.Web.WebView2 $webView2Version."
     }
 }
+}
 
 $definition = Get-ReleaseDefinition -SelectedMode $Mode
-if ($Mode -eq 'OneClick') {
+if ($Mode -eq 'OneClick' -or $Mode -eq 'Phoenix') {
     [void] (Assert-ExactPath -Candidate $definition.OutputPath -Expected $repositoryRoot -Label 'Release output')
 }
 else {
@@ -807,9 +842,12 @@ if ($ValidateOnly) {
     exit 0
 }
 
-$dotnetSdkVersion = (& dotnet --version).Trim()
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dotnetSdkVersion)) {
-    throw 'Unable to resolve the .NET SDK selected by global.json.'
+$dotnetSdkVersion = 'rust-phoenix'
+if ($Mode -ne 'Phoenix') {
+    $dotnetSdkVersion = (& dotnet --version).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($dotnetSdkVersion)) {
+        throw 'Unable to resolve the .NET SDK selected by global.json.'
+    }
 }
 
 $mutexNameBytes = [System.Text.Encoding]::UTF8.GetBytes($repositoryRoot.ToLowerInvariant())
@@ -822,7 +860,7 @@ finally {
 }
 $releaseMutex = New-Object System.Threading.Mutex($false, "Local\MishaWeb.Release.$mutexSuffix")
 $ownsMutex = $false
-$stagingRoot = Join-Path $desktopRoot '.release-staging'
+$stagingRoot = if ($Mode -eq 'Phoenix') { Join-Path $buildRoot '.release-staging' } else { Join-Path $desktopRoot '.release-staging' }
 $stagingPath = Join-Path $stagingRoot ([Guid]::NewGuid().ToString('N'))
 
 try {
@@ -848,21 +886,23 @@ try {
     $selfContainedText = $definition.SelfContained.ToString().ToLowerInvariant()
 
     if (-not $SkipChecks) {
-        Invoke-DotNet -Arguments @('restore', $testProjectPath, '--locked-mode')
-        Invoke-DotNet -Arguments @(
-            'build', $testProjectPath,
-            '--configuration', 'Release',
-            '--no-restore',
-            '--warnaserror',
-            '-p:ContinuousIntegrationBuild=true'
-        )
-        Invoke-DotNet -Arguments @(
-            'run',
-            '--project', $testProjectPath,
-            '--configuration', 'Release',
-            '--no-build',
-            '--no-restore'
-        )
+        if ($Mode -ne 'Phoenix') {
+            Invoke-DotNet -Arguments @('restore', $testProjectPath, '--locked-mode')
+            Invoke-DotNet -Arguments @(
+                'build', $testProjectPath,
+                '--configuration', 'Release',
+                '--no-restore',
+                '--warnaserror',
+                '-p:ContinuousIntegrationBuild=true'
+            )
+            Invoke-DotNet -Arguments @(
+                'run',
+                '--project', $testProjectPath,
+                '--configuration', 'Release',
+                '--no-build',
+                '--no-restore'
+            )
+        }
         $nodeTests = @(
             (Join-Path $repositoryRoot 'desktop.tests\ProbeLaunchContract.test.mjs'),
             (Join-Path $repositoryRoot 'desktop.tests\MemoryChurnAnalysis.test.mjs'),
@@ -880,6 +920,26 @@ try {
         }
     }
 
+    if ($Mode -eq 'Phoenix') {
+        $rustRoot = Join-Path $repositoryRoot 'rust'
+        $phoenixExe = Join-Path $rustRoot 'target\release\misha-app.exe'
+        $cargoCmd = Get-Command cargo -ErrorAction SilentlyContinue
+        if ($null -ne $cargoCmd) {
+            & cargo build --manifest-path (Join-Path $rustRoot 'Cargo.toml') --release -p misha-app --offline
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $phoenixExe -PathType Leaf)) {
+                throw "Failed to build Rust Phoenix release binary (exit code $LASTEXITCODE)."
+            }
+        }
+        elseif (-not (Test-Path -LiteralPath $phoenixExe -PathType Leaf)) {
+            throw "cargo is not available and prebuilt Rust Phoenix binary was not found at '$phoenixExe'."
+        }
+        Copy-Item -LiteralPath $phoenixExe -Destination (Join-Path $stagingPath 'MishaWeb.exe') -Force
+        Assert-X64Executable -Path (Join-Path $stagingPath 'MishaWeb.exe')
+        Add-ReleaseMetadata -StagingPath $stagingPath -Definition $definition -SdkVersion 'rust-phoenix'
+        $stagingValidation = Test-ReleaseOutput -OutputPath $stagingPath -Definition $definition
+        $finalValidation = Move-OneClickRelease -StagingPath $stagingPath -Definition $definition -StagingValidation $stagingValidation
+    }
+    else {
     Invoke-DotNet -Arguments @(
         'restore', $projectPath,
         '--runtime', 'win-x64',
@@ -945,6 +1005,7 @@ try {
     }
     else {
         $finalValidation = Move-FolderRelease -StagingPath $stagingPath -DestinationPath $definition.OutputPath -Definition $definition -StagingValidation $stagingValidation
+    }
     }
 
     Write-Host "Published $Mode release: $($finalValidation.Executable)"

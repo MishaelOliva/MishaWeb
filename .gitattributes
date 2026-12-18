@@ -1,0 +1,2 @@
+shared/scripts/*.js text eol=lf
+shared/data/*.txt text eol=lf

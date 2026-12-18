@@ -1,0 +1,12 @@
+[package]
+name = "misha-filters-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Filter list downloader, ETag/Last-Modified cache, and snapshot orchestration."
+
+[dependencies]
+base64.workspace = true
+misha-adblock = { path = "../misha-adblock" }
+thiserror.workspace = true
+url.workspace = true

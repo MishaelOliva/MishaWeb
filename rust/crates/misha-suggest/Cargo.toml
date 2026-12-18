@@ -1,0 +1,24 @@
+[package]
+name = "misha-suggest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Indexed omnibox suggestions, command ranking, and privacy-filtered live search."
+
+[dependencies]
+jiff.workspace = true
+memchr.workspace = true
+misha-policy = { path = "../misha-policy" }
+misha-state = { path = "../misha-state" }
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "suggest_bench"
+harness = false

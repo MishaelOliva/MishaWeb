@@ -13,7 +13,7 @@ param(
     [string]$InstallPath = (Join-Path $env:LOCALAPPDATA 'Programs\MishaWeb'),
     [string]$RepoUrl = 'https://github.com/MishaelOliva/browser-engine',
     [string]$Branch = '',
-    [string]$ReleaseTag = 'v2.6.0',
+    [string]$ReleaseTag = 'v3.0.0',
     [string]$ExpectedSha256 = '',
     [switch]$ForceDownload,
     [switch]$NoGui
@@ -288,7 +288,8 @@ Write-Host "Target Installation Directory: $InstallPath" -ForegroundColor Gray
 # 1. Determine Source (Local or GitHub Release / Tag)
 $scriptDir = $PSScriptRoot
 $repoRootCandidate = [System.IO.Path]::GetFullPath((Join-Path $scriptDir '..'))
-$isLocalRepo = (Test-Path -LiteralPath (Join-Path $repoRootCandidate 'desktop\MishaWeb.csproj') -PathType Leaf)
+$isLocalRepo = (Test-Path -LiteralPath (Join-Path $repoRootCandidate 'rust\Cargo.toml') -PathType Leaf) -or
+    (Test-Path -LiteralPath (Join-Path $repoRootCandidate 'desktop\MishaWeb.csproj') -PathType Leaf)
 
 $installFullPath = [System.IO.Path]::GetFullPath($InstallPath).TrimEnd('\', '/')
 $script:InstallDirPrefix = $installFullPath + [System.IO.Path]::DirectorySeparatorChar
@@ -435,50 +436,68 @@ try {
 
     # 2. Build cleanly into isolated staging when installing from source, and stage THIRD-PARTY-NOTICES.txt
     if (-not $usedVerifiedReleaseBinary) {
-        Write-Host "`n[2/4] Publishing clean single-file MishaWeb.exe to staging..." -ForegroundColor Green
-        $projectFile = Join-Path $sourceDir 'desktop\MishaWeb.csproj'
-        if (-not (Test-Path -LiteralPath $projectFile -PathType Leaf)) {
-            throw "MishaWeb.csproj not found at '$projectFile'."
-        }
-
-        $lockFile = Join-Path $sourceDir 'desktop\packages.lock.json'
-        if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
-            throw "Locked NuGet restore is required, but '$lockFile' is missing."
-        }
-
         $noticeSource = Join-Path $sourceDir 'licenses\THIRD-PARTY-NOTICES.txt'
         if (-not (Test-Path -LiteralPath $noticeSource -PathType Leaf)) {
             throw "Required license notice file not found at '$noticeSource'."
         }
 
-        $dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
-        if ($null -eq $dotnetCmd) {
-            throw "Microsoft .NET 10 SDK was not found on your system. Please install .NET 10 from https://dotnet.microsoft.com/download/dotnet/10.0"
+        $phoenixExe = Join-Path $sourceDir 'rust\target\release\misha-app.exe'
+        $phoenixManifest = Join-Path $sourceDir 'rust\Cargo.toml'
+        if ((Test-Path -LiteralPath $phoenixManifest -PathType Leaf) -and ($null -ne (Get-Command cargo -ErrorAction SilentlyContinue))) {
+            Write-Host "`n[2/4] Building standalone native Rust Phoenix MishaWeb.exe (zero .NET prerequisite)..." -ForegroundColor Green
+            & cargo build --manifest-path $phoenixManifest --release -p misha-app --offline
+            if ($LASTEXITCODE -ne 0 -or (-not (Test-Path -LiteralPath $phoenixExe -PathType Leaf))) {
+                throw "Failed to compile Rust Phoenix MishaWeb.exe. cargo build exited with code $LASTEXITCODE."
+            }
+            Copy-Item -LiteralPath $phoenixExe -Destination $stagedExe -Force
+            Assert-X64Executable -Path $stagedExe
         }
+        elseif (Test-Path -LiteralPath $phoenixExe -PathType Leaf) {
+            Write-Host "`n[2/4] Staging standalone native Rust Phoenix MishaWeb.exe (cargo unavailable)..." -ForegroundColor Green
+            Copy-Item -LiteralPath $phoenixExe -Destination $stagedExe -Force
+            Assert-X64Executable -Path $stagedExe
+        }
+        else {
+            Write-Host "`n[2/4] Publishing clean single-file MishaWeb.exe to staging..." -ForegroundColor Green
+            $projectFile = Join-Path $sourceDir 'desktop\MishaWeb.csproj'
+            if (-not (Test-Path -LiteralPath $projectFile -PathType Leaf)) {
+                throw "MishaWeb.csproj not found at '$projectFile'."
+            }
 
-        & dotnet publish $projectFile `
-            --configuration Release `
-            --runtime win-x64 `
-            --self-contained false `
-            --output $publishStagingDir `
-            -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:PublishReadyToRun=false `
-            -p:TieredPGO=true `
-            -p:PublishTrimmed=false `
-            -p:DebugType=None `
-            -p:DebugSymbols=false `
-            -p:ContinuousIntegrationBuild=true `
-            -p:RestoreLockedMode=true `
-            -p:Deterministic=true
+            $lockFile = Join-Path $sourceDir 'desktop\packages.lock.json'
+            if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
+                throw "Locked NuGet restore is required, but '$lockFile' is missing."
+            }
 
-        if ($LASTEXITCODE -ne 0 -or (-not (Test-Path -LiteralPath $stagedExe -PathType Leaf))) {
-            throw "Failed to compile MishaWeb.exe. dotnet publish exited with code $LASTEXITCODE."
+            $dotnetCmd = Get-Command dotnet -ErrorAction SilentlyContinue
+            if ($null -eq $dotnetCmd) {
+                throw "Neither Rust Phoenix binary nor Microsoft .NET 10 SDK was found on your system."
+            }
+
+            & dotnet publish $projectFile `
+                --configuration Release `
+                --runtime win-x64 `
+                --self-contained false `
+                --output $publishStagingDir `
+                -p:PublishSingleFile=true `
+                -p:IncludeNativeLibrariesForSelfExtract=true `
+                -p:PublishReadyToRun=false `
+                -p:TieredPGO=true `
+                -p:PublishTrimmed=false `
+                -p:DebugType=None `
+                -p:DebugSymbols=false `
+                -p:ContinuousIntegrationBuild=true `
+                -p:RestoreLockedMode=true `
+                -p:Deterministic=true
+
+            if ($LASTEXITCODE -ne 0 -or (-not (Test-Path -LiteralPath $stagedExe -PathType Leaf))) {
+                throw "Failed to compile MishaWeb.exe. dotnet publish exited with code $LASTEXITCODE."
+            }
+            if ((Get-Item -LiteralPath $stagedExe).Length -le 0) {
+                throw "Staged MishaWeb.exe at '$stagedExe' is empty."
+            }
+            Assert-X64Executable -Path $stagedExe
         }
-        if ((Get-Item -LiteralPath $stagedExe).Length -le 0) {
-            throw "Staged MishaWeb.exe at '$stagedExe' is empty."
-        }
-        Assert-X64Executable -Path $stagedExe
 
         Copy-Item -LiteralPath $noticeSource -Destination $stagedNotice -Force
         if (-not (Test-Path -LiteralPath $stagedNotice -PathType Leaf)) {

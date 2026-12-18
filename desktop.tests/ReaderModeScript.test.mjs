@@ -11,19 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, '..', 'desktop', 'ReaderModeScript.cs'), 'utf8');
-
-function extractToggle(text) {
-  const marker = 'Toggle = """';
-  const open = text.indexOf(marker);
-  assert.ok(open >= 0, 'ReaderModeScript.cs has no Toggle raw string literal');
-  const start = open + marker.length;
-  const end = text.indexOf('"""', start);
-  assert.ok(end > start, 'the Toggle raw string literal is unterminated');
-  return text.slice(start, end);
-}
-
-const toggle = extractToggle(source);
+const rawToggle = readFileSync(join(here, '..', 'shared', 'scripts', 'reader-mode-toggle.js'), 'utf8').replace(/\r\n/g, '\n');
+const toggle = rawToggle.endsWith('\n') ? rawToggle.slice(0, -1) : rawToggle;
 
 // Each element counts how many times it is scored and how many descendant walks
 // that costs. The assertion is on scorings, not walks: consolidating the four

@@ -1,0 +1,904 @@
+{
+  "snapshots": [
+    {
+      "id": 1,
+      "lastActiveUtc": "2026-12-01T12:00:00Z",
+      "isActive": true,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": 0,
+      "isVisibleInPane": true
+    },
+    {
+      "id": 2,
+      "lastActiveUtc": "2026-12-01T11:59:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": 1,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 3,
+      "lastActiveUtc": "2026-12-01T11:58:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": 2,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 4,
+      "lastActiveUtc": "2026-12-01T11:40:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": true,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 5,
+      "lastActiveUtc": "2026-12-01T11:40:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": true,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 6,
+      "lastActiveUtc": "2026-12-01T11:40:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": true,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 7,
+      "lastActiveUtc": "2026-12-01T11:40:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": true
+    },
+    {
+      "id": 8,
+      "lastActiveUtc": "2026-12-01T11:40:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 9,
+      "lastActiveUtc": "2026-12-01T11:40:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": false,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": true,
+      "keepAwake": false,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": false
+    },
+    {
+      "id": 10,
+      "lastActiveUtc": "2026-12-01T11:57:00Z",
+      "isActive": false,
+      "isClosed": false,
+      "isLoading": true,
+      "isInitializing": false,
+      "isAudible": false,
+      "hasActiveDownload": false,
+      "hasCore": true,
+      "isSuspended": false,
+      "keepAwake": false,
+      "protectedResidentRank": -1,
+      "isVisibleInPane": false
+    }
+  ],
+  "sweepScenarios": [
+    {
+      "name": "off_mode",
+      "mode": "Off",
+      "memoryLoadPercent": 90,
+      "totalPhysicalBytes": 17179869184,
+      "logicalCores": 8,
+      "residentCoreBudget": 3,
+      "decisions": []
+    },
+    {
+      "name": "standard_pressure",
+      "mode": "Standard",
+      "memoryLoadPercent": 85,
+      "totalPhysicalBytes": 17179869184,
+      "logicalCores": 8,
+      "residentCoreBudget": 3,
+      "decisions": [
+        {
+          "id": 8,
+          "action": "Discard"
+        },
+        {
+          "id": 9,
+          "action": "Discard"
+        }
+      ]
+    },
+    {
+      "name": "ultra_normal",
+      "mode": "Ultra",
+      "memoryLoadPercent": 50,
+      "totalPhysicalBytes": 17179869184,
+      "logicalCores": 8,
+      "residentCoreBudget": 3,
+      "decisions": [
+        {
+          "id": 9,
+          "action": "Discard"
+        },
+        {
+          "id": 10,
+          "action": "Discard"
+        },
+        {
+          "id": 8,
+          "action": "Suspend"
+        },
+        {
+          "id": 3,
+          "action": "Suspend"
+        },
+        {
+          "id": 2,
+          "action": "Suspend"
+        }
+      ]
+    },
+    {
+      "name": "ultra_small_machine_pressure",
+      "mode": "Ultra",
+      "memoryLoadPercent": 85,
+      "totalPhysicalBytes": 4294967296,
+      "logicalCores": 2,
+      "residentCoreBudget": 1,
+      "decisions": [
+        {
+          "id": 9,
+          "action": "Discard"
+        },
+        {
+          "id": 10,
+          "action": "Discard"
+        },
+        {
+          "id": 8,
+          "action": "Suspend"
+        },
+        {
+          "id": 3,
+          "action": "Suspend"
+        },
+        {
+          "id": 2,
+          "action": "Suspend"
+        }
+      ]
+    }
+  ],
+  "mruSequence": {
+    "step1": 20,
+    "step2": 40,
+    "orderAfterCommit": [
+      40,
+      30,
+      10,
+      20
+    ],
+    "orderAfterCancel": [
+      40,
+      30,
+      10,
+      20
+    ]
+  },
+  "layoutCases": [
+    {
+      "preset": "Single",
+      "clampedHorizontalRatio": 0.5,
+      "clampedLayout": {
+        "preset": "Single",
+        "paneCount": 1,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 1280,
+            "height": 720
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 1280,
+            "height": 720
+          }
+        ],
+        "splitters": []
+      },
+      "defaultLayout": {
+        "preset": "Single",
+        "paneCount": 1,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 1280,
+            "height": 720
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 0,
+            "height": 0
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 1280,
+            "height": 720
+          }
+        ],
+        "splitters": []
+      }
+    },
+    {
+      "preset": "Split",
+      "clampedHorizontalRatio": 0.5,
+      "clampedLayout": {
+        "preset": "Split",
+        "paneCount": 2,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 720
+          },
+          {
+            "x": 286,
+            "y": 0,
+            "width": 994,
+            "height": 720
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 26
+          },
+          {
+            "x": 286,
+            "y": 0,
+            "width": 994,
+            "height": 26
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 26,
+            "width": 280,
+            "height": 694
+          },
+          {
+            "x": 286,
+            "y": 26,
+            "width": 994,
+            "height": 694
+          }
+        ],
+        "splitters": [
+          {
+            "index": 0,
+            "isVertical": true,
+            "bounds": {
+              "x": 280,
+              "y": 0,
+              "width": 6,
+              "height": 720
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          }
+        ]
+      },
+      "defaultLayout": {
+        "preset": "Split",
+        "paneCount": 2,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 637,
+            "height": 720
+          },
+          {
+            "x": 643,
+            "y": 0,
+            "width": 637,
+            "height": 720
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 637,
+            "height": 26
+          },
+          {
+            "x": 643,
+            "y": 0,
+            "width": 637,
+            "height": 26
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 26,
+            "width": 637,
+            "height": 694
+          },
+          {
+            "x": 643,
+            "y": 26,
+            "width": 637,
+            "height": 694
+          }
+        ],
+        "splitters": [
+          {
+            "index": 0,
+            "isVertical": true,
+            "bounds": {
+              "x": 637,
+              "y": 0,
+              "width": 6,
+              "height": 720
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          }
+        ]
+      }
+    },
+    {
+      "preset": "Tri",
+      "clampedHorizontalRatio": 0.5,
+      "clampedLayout": {
+        "preset": "Tri",
+        "paneCount": 3,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 720
+          },
+          {
+            "x": 286,
+            "y": 0,
+            "width": 994,
+            "height": 534
+          },
+          {
+            "x": 286,
+            "y": 540,
+            "width": 994,
+            "height": 180
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 26
+          },
+          {
+            "x": 286,
+            "y": 0,
+            "width": 994,
+            "height": 26
+          },
+          {
+            "x": 286,
+            "y": 540,
+            "width": 994,
+            "height": 26
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 26,
+            "width": 280,
+            "height": 694
+          },
+          {
+            "x": 286,
+            "y": 26,
+            "width": 994,
+            "height": 508
+          },
+          {
+            "x": 286,
+            "y": 566,
+            "width": 994,
+            "height": 154
+          }
+        ],
+        "splitters": [
+          {
+            "index": 0,
+            "isVertical": true,
+            "bounds": {
+              "x": 280,
+              "y": 0,
+              "width": 6,
+              "height": 720
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          },
+          {
+            "index": 1,
+            "isVertical": false,
+            "bounds": {
+              "x": 286,
+              "y": 534,
+              "width": 994,
+              "height": 6
+            },
+            "dragRegionBounds": {
+              "x": 286,
+              "y": 0,
+              "width": 994,
+              "height": 720
+            }
+          }
+        ]
+      },
+      "defaultLayout": {
+        "preset": "Tri",
+        "paneCount": 3,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 637,
+            "height": 720
+          },
+          {
+            "x": 643,
+            "y": 0,
+            "width": 637,
+            "height": 357
+          },
+          {
+            "x": 643,
+            "y": 363,
+            "width": 637,
+            "height": 357
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 637,
+            "height": 26
+          },
+          {
+            "x": 643,
+            "y": 0,
+            "width": 637,
+            "height": 26
+          },
+          {
+            "x": 643,
+            "y": 363,
+            "width": 637,
+            "height": 26
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 26,
+            "width": 637,
+            "height": 694
+          },
+          {
+            "x": 643,
+            "y": 26,
+            "width": 637,
+            "height": 331
+          },
+          {
+            "x": 643,
+            "y": 389,
+            "width": 637,
+            "height": 331
+          }
+        ],
+        "splitters": [
+          {
+            "index": 0,
+            "isVertical": true,
+            "bounds": {
+              "x": 637,
+              "y": 0,
+              "width": 6,
+              "height": 720
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          },
+          {
+            "index": 1,
+            "isVertical": false,
+            "bounds": {
+              "x": 643,
+              "y": 357,
+              "width": 637,
+              "height": 6
+            },
+            "dragRegionBounds": {
+              "x": 643,
+              "y": 0,
+              "width": 637,
+              "height": 720
+            }
+          }
+        ]
+      }
+    },
+    {
+      "preset": "Quad",
+      "clampedHorizontalRatio": 0.5,
+      "clampedLayout": {
+        "preset": "Quad",
+        "paneCount": 4,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 534
+          },
+          {
+            "x": 286,
+            "y": 0,
+            "width": 994,
+            "height": 534
+          },
+          {
+            "x": 0,
+            "y": 540,
+            "width": 280,
+            "height": 180
+          },
+          {
+            "x": 286,
+            "y": 540,
+            "width": 994,
+            "height": 180
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 26
+          },
+          {
+            "x": 286,
+            "y": 0,
+            "width": 994,
+            "height": 26
+          },
+          {
+            "x": 0,
+            "y": 540,
+            "width": 280,
+            "height": 26
+          },
+          {
+            "x": 286,
+            "y": 540,
+            "width": 994,
+            "height": 26
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 26,
+            "width": 280,
+            "height": 508
+          },
+          {
+            "x": 286,
+            "y": 26,
+            "width": 994,
+            "height": 508
+          },
+          {
+            "x": 0,
+            "y": 566,
+            "width": 280,
+            "height": 154
+          },
+          {
+            "x": 286,
+            "y": 566,
+            "width": 994,
+            "height": 154
+          }
+        ],
+        "splitters": [
+          {
+            "index": 0,
+            "isVertical": true,
+            "bounds": {
+              "x": 280,
+              "y": 0,
+              "width": 6,
+              "height": 720
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          },
+          {
+            "index": 1,
+            "isVertical": false,
+            "bounds": {
+              "x": 0,
+              "y": 534,
+              "width": 1280,
+              "height": 6
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          }
+        ]
+      },
+      "defaultLayout": {
+        "preset": "Quad",
+        "paneCount": 4,
+        "paneBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 637,
+            "height": 357
+          },
+          {
+            "x": 643,
+            "y": 0,
+            "width": 637,
+            "height": 357
+          },
+          {
+            "x": 0,
+            "y": 363,
+            "width": 637,
+            "height": 357
+          },
+          {
+            "x": 643,
+            "y": 363,
+            "width": 637,
+            "height": 357
+          }
+        ],
+        "headerBounds": [
+          {
+            "x": 0,
+            "y": 0,
+            "width": 637,
+            "height": 26
+          },
+          {
+            "x": 643,
+            "y": 0,
+            "width": 637,
+            "height": 26
+          },
+          {
+            "x": 0,
+            "y": 363,
+            "width": 637,
+            "height": 26
+          },
+          {
+            "x": 643,
+            "y": 363,
+            "width": 637,
+            "height": 26
+          }
+        ],
+        "contentBounds": [
+          {
+            "x": 0,
+            "y": 26,
+            "width": 637,
+            "height": 331
+          },
+          {
+            "x": 643,
+            "y": 26,
+            "width": 637,
+            "height": 331
+          },
+          {
+            "x": 0,
+            "y": 389,
+            "width": 637,
+            "height": 331
+          },
+          {
+            "x": 643,
+            "y": 389,
+            "width": 637,
+            "height": 331
+          }
+        ],
+        "splitters": [
+          {
+            "index": 0,
+            "isVertical": true,
+            "bounds": {
+              "x": 637,
+              "y": 0,
+              "width": 6,
+              "height": 720
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          },
+          {
+            "index": 1,
+            "isVertical": false,
+            "bounds": {
+              "x": 0,
+              "y": 357,
+              "width": 1280,
+              "height": 6
+            },
+            "dragRegionBounds": {
+              "x": 0,
+              "y": 0,
+              "width": 1280,
+              "height": 720
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "stateTransitions": {
+    "afterSwapTabs": [
+      102,
+      101,
+      103
+    ],
+    "maximized": true,
+    "afterCloseTabs": [
+      102,
+      103
+    ],
+    "remainingPreset": "Split"
+  }
+}

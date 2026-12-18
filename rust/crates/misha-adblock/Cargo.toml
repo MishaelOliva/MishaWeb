@@ -1,0 +1,24 @@
+[package]
+name = "misha-adblock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bounded ABP/uBO network and cosmetic filter engine with zero-copy rkyv snapshots."
+
+[dependencies]
+memmap2.workspace = true
+misha-policy = { path = "../misha-policy" }
+regex-automata.workspace = true
+rkyv.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+name = "adblock_bench"
+harness = false

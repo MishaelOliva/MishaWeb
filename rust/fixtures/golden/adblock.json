@@ -1,0 +1,588 @@
+{
+  "fallbackEvaluations": [
+    {
+      "url": "https://doubleclick.net/pagead/ads.js",
+      "sourceUrl": "https://news.example/story",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Ad",
+      "host": "doubleclick.net",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://googleads.g.doubleclick.net/pagead/id",
+      "sourceUrl": "https://www.youtube.com/watch?v=abc",
+      "resourceType": "XmlHttpRequest",
+      "blocked": true,
+      "category": "Ad",
+      "host": "googleads.g.doubleclick.net",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://www.youtube.com/api/stats/ads?ns=yt",
+      "sourceUrl": "https://www.youtube.com/watch?v=abc",
+      "resourceType": "Ping",
+      "blocked": true,
+      "category": "Ad",
+      "host": "www.youtube.com",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://www.youtube.com/pagead/adview",
+      "sourceUrl": "https://www.youtube.com/watch?v=abc",
+      "resourceType": "XmlHttpRequest",
+      "blocked": true,
+      "category": "Ad",
+      "host": "www.youtube.com",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://www.youtube.com/youtubei/v1/player?key=test",
+      "sourceUrl": "https://www.youtube.com/watch?v=abc",
+      "resourceType": "Fetch",
+      "blocked": false,
+      "category": "None",
+      "host": "www.youtube.com",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://rr1---sn-abcd.googlevideo.com/videoplayback?id=1",
+      "sourceUrl": "https://www.youtube.com/watch?v=abc",
+      "resourceType": "Media",
+      "blocked": false,
+      "category": "None",
+      "host": "rr1---sn-abcd.googlevideo.com",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://example.com/assets/app.js",
+      "sourceUrl": "https://example.com/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "example.com",
+      "ruleKind": "None"
+    }
+  ],
+  "customRules": [
+    "!#if env_chromium",
+    "||ads.example.com^$script,third-party",
+    "!#else",
+    "||should-not-compile.example^",
+    "!#endif",
+    "!#if !env_chromium",
+    "||non-chromium-only.example^",
+    "!#endif",
+    "||tracker.example.com/pixel.gif$image,domain=news.example|blog.example,~trusted.blog.example",
+    "||telemetry.example.org/collect$xmlhttprequest,from=app.example,denyallow=safe.telemetry.example.org",
+    "||to-target.example/frame.html$subdocument,to=to-target.example,~excluded.to-target.example",
+    "||first-party-only.example/telemetry$1p,xmlhttprequest",
+    "||psl-thirdparty.co.uk/beacon$3p,script",
+    "||style-block.example/theme.css$stylesheet",
+    "||ws-block.example/socket$websocket",
+    "||badfilter-reordered.example/ad.js$third-party,script,badfilter",
+    "||badfilter-reordered.example/ad.js$script,3p",
+    "||badfilter-victim.example/ad.js$script",
+    "||badfilter-victim.example/ad.js$script,badfilter",
+    "||important-target.example/banner.png$image,important",
+    "@@||important-target.example/banner.png$image",
+    "||important-override.example/ad.js$script,important",
+    "@@||important-override.example/ad.js$script,important",
+    "@@||allowlisted.example^$document",
+    "@@||elemhide-off.example^$elemhide",
+    "@@||generichide-off.example^$generichide",
+    "@@||specifichide-off.example^$specifichide",
+    "@@||genericblock-off.example^$genericblock",
+    "||generic-block-target.example/tracker.js$script",
+    "||scoped-exception-target.example/ad.js$script,domain=genericblock-off.example",
+    "||redirect-ignored.example/pixel.js$script,redirect=noopjs",
+    "||redirect-rule-ignored.example/pixel.js$script,redirect-rule=noopjs",
+    "||empty-ignored.example/data$fetch,empty",
+    "||mp4-ignored.example/v.mp4$media,mp4",
+    "||all-ignored.example/x$all",
+    "||priority-ignored.example/x$script,priority=10",
+    "/adservice\\/v[0-9]\u002B\\/init/$script,domain=publisher.example",
+    "##.global-ad-banner",
+    "news.example##.news-sponsored-card",
+    "news.example#@#.news-sponsored-card",
+    "blog.example##.blog-promo-box",
+    "elemhide-off.example##.should-be-hidden",
+    "generichide-off.example##.specific-still-hidden",
+    "specifichide-off.example##.specific-suppressed"
+  ],
+  "customDiagnostics": {
+    "uniqueLines": 125,
+    "networkRules": 103,
+    "cosmeticRules": 7,
+    "hideDisableRules": 4,
+    "disabledRules": 3,
+    "unsupportedRuleCandidates": 8,
+    "capacityDroppedNetworkRules": 0,
+    "regexRules": 1,
+    "indexedRegexRules": 1,
+    "unindexedSourceScopedRegexRules": 0,
+    "unindexedGenericRegexRules": 0,
+    "droppedRegexRules": 0
+  },
+  "customEvaluations": [
+    {
+      "url": "https://ads.example.com/bundle.js",
+      "sourceUrl": "https://news.example/home",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Ad",
+      "host": "ads.example.com",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://ads.example.com/bundle.js",
+      "sourceUrl": "https://ads.example.com/self",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "ads.example.com",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://should-not-compile.example/x.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "should-not-compile.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://non-chromium-only.example/x.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "non-chromium-only.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://tracker.example.com/pixel.gif",
+      "sourceUrl": "https://news.example/post",
+      "resourceType": "Image",
+      "blocked": false,
+      "category": "None",
+      "host": "tracker.example.com",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://tracker.example.com/pixel.gif",
+      "sourceUrl": "https://trusted.blog.example/post",
+      "resourceType": "Image",
+      "blocked": false,
+      "category": "None",
+      "host": "tracker.example.com",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://telemetry.example.org/collect",
+      "sourceUrl": "https://app.example/dash",
+      "resourceType": "XmlHttpRequest",
+      "blocked": true,
+      "category": "Tracker",
+      "host": "telemetry.example.org",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://safe.telemetry.example.org/collect",
+      "sourceUrl": "https://app.example/dash",
+      "resourceType": "XmlHttpRequest",
+      "blocked": false,
+      "category": "None",
+      "host": "safe.telemetry.example.org",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://to-target.example/frame.html",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "SubDocument",
+      "blocked": false,
+      "category": "None",
+      "host": "to-target.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://excluded.to-target.example/frame.html",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "SubDocument",
+      "blocked": false,
+      "category": "None",
+      "host": "excluded.to-target.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://first-party-only.example/telemetry",
+      "sourceUrl": "https://sub.first-party-only.example/",
+      "resourceType": "XmlHttpRequest",
+      "blocked": true,
+      "category": "Tracker",
+      "host": "first-party-only.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://first-party-only.example/telemetry",
+      "sourceUrl": "https://other.example/",
+      "resourceType": "XmlHttpRequest",
+      "blocked": false,
+      "category": "None",
+      "host": "first-party-only.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://psl-thirdparty.co.uk/beacon",
+      "sourceUrl": "https://cdn.psl-thirdparty.co.uk/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "psl-thirdparty.co.uk",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://psl-thirdparty.co.uk/beacon",
+      "sourceUrl": "https://other.co.uk/",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Tracker",
+      "host": "psl-thirdparty.co.uk",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://style-block.example/theme.css",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Stylesheet",
+      "blocked": true,
+      "category": "Network",
+      "host": "style-block.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "wss://ws-block.example/socket",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "WebSocket",
+      "blocked": false,
+      "category": "None",
+      "host": "",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://badfilter-reordered.example/ad.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Script",
+      "host": "badfilter-reordered.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://badfilter-victim.example/ad.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "badfilter-victim.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://important-target.example/banner.png",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Image",
+      "blocked": true,
+      "category": "Ad",
+      "host": "important-target.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://important-override.example/ad.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "important-override.example",
+      "ruleKind": "Exception"
+    },
+    {
+      "url": "https://generic-block-target.example/tracker.js",
+      "sourceUrl": "https://genericblock-off.example/page",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "generic-block-target.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://scoped-exception-target.example/ad.js",
+      "sourceUrl": "https://genericblock-off.example/page",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Script",
+      "host": "scoped-exception-target.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://redirect-ignored.example/pixel.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "redirect-ignored.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://redirect-rule-ignored.example/pixel.js",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "redirect-rule-ignored.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://empty-ignored.example/data",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Fetch",
+      "blocked": false,
+      "category": "None",
+      "host": "empty-ignored.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://mp4-ignored.example/v.mp4",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Media",
+      "blocked": false,
+      "category": "None",
+      "host": "mp4-ignored.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://all-ignored.example/x",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "all-ignored.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://priority-ignored.example/x",
+      "sourceUrl": "https://news.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "priority-ignored.example",
+      "ruleKind": "None"
+    },
+    {
+      "url": "https://cdn.publisher.example/adservice/v12/init",
+      "sourceUrl": "https://publisher.example/article",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Ad",
+      "host": "cdn.publisher.example",
+      "ruleKind": "Regex"
+    },
+    {
+      "url": "https://cdn.other.example/adservice/v12/init",
+      "sourceUrl": "https://other.example/article",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "cdn.other.example",
+      "ruleKind": "None"
+    }
+  ],
+  "categorizedEvaluations": [
+    {
+      "url": "https://cat-ad.example/ad.js",
+      "sourceUrl": "https://site.example/",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Ad",
+      "host": "cat-ad.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://cat-privacy.example/pixel.gif",
+      "sourceUrl": "https://site.example/",
+      "resourceType": "Image",
+      "blocked": true,
+      "category": "Tracker",
+      "host": "cat-privacy.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://cat-abuse.example/miner.js",
+      "sourceUrl": "https://site.example/",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Script",
+      "host": "cat-abuse.example",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://doubleclick.net/pagead/ads.js",
+      "sourceUrl": "https://site.example/",
+      "resourceType": "Script",
+      "blocked": true,
+      "category": "Ad",
+      "host": "doubleclick.net",
+      "ruleKind": "HostAnchored"
+    },
+    {
+      "url": "https://site.example/app.js",
+      "sourceUrl": "https://site.example/",
+      "resourceType": "Script",
+      "blocked": false,
+      "category": "None",
+      "host": "site.example",
+      "ruleKind": "None"
+    }
+  ],
+  "cosmeticOutputs": [
+    {
+      "pageUrl": "https://blog.example/post",
+      "css": ".blog-promo-box{display:none!important;visibility:hidden!important;min-height:0!important;}\n.global-ad-banner{display:none!important;visibility:hidden!important;min-height:0!important;}\n"
+    },
+    {
+      "pageUrl": "https://news.example/story",
+      "css": ".global-ad-banner{display:none!important;visibility:hidden!important;min-height:0!important;}\n"
+    },
+    {
+      "pageUrl": "https://elemhide-off.example/home",
+      "css": ""
+    },
+    {
+      "pageUrl": "https://generichide-off.example/home",
+      "css": ".specific-still-hidden{display:none!important;visibility:hidden!important;min-height:0!important;}\n"
+    },
+    {
+      "pageUrl": "https://specifichide-off.example/home",
+      "css": ".global-ad-banner{display:none!important;visibility:hidden!important;min-height:0!important;}\n"
+    },
+    {
+      "pageUrl": "https://allowlisted.example/page",
+      "css": ".global-ad-banner{display:none!important;visibility:hidden!important;min-height:0!important;}\n"
+    }
+  ],
+  "navigationCases": [
+    {
+      "targetUrl": "https://out.taboola.com/click",
+      "sourceUrl": "https://news.example/",
+      "shouldBlockNav": false,
+      "shouldBlockPopup": false
+    },
+    {
+      "targetUrl": "about:blank",
+      "sourceUrl": "https://news.example/",
+      "shouldBlockNav": false,
+      "shouldBlockPopup": false
+    },
+    {
+      "targetUrl": "https://example.com/next",
+      "sourceUrl": "https://news.example/",
+      "shouldBlockNav": false,
+      "shouldBlockPopup": false
+    }
+  ],
+  "regexChecks": [
+    {
+      "line": "/adservice\\/v[0-9]\u002B\\/init/$script,domain=publisher.example",
+      "hasPattern": true,
+      "pattern": "adservice\\/v[0-9]\u002B\\/init",
+      "hasMandatoryLiteral": true,
+      "literal": "adservice",
+      "isSupported": true,
+      "ruleIdentity": "/adservice\\/v[0-9]\u002B\\/init/|domain=publisher.example|script"
+    },
+    {
+      "line": "/ab\u002B/$script",
+      "hasPattern": true,
+      "pattern": "ab\u002B",
+      "hasMandatoryLiteral": false,
+      "literal": "",
+      "isSupported": true,
+      "ruleIdentity": "/ab\u002B/|script"
+    },
+    {
+      "line": "/^https:\\/\\/track\\.example\\/[0-9]\u002B$/$image",
+      "hasPattern": true,
+      "pattern": "^https:\\/\\/track\\.example\\/[0-9]\u002B$",
+      "hasMandatoryLiteral": true,
+      "literal": "track.example",
+      "isSupported": true,
+      "ruleIdentity": "/^https:\\/\\/track\\.example\\/[0-9]\u002B$/|image"
+    }
+  ],
+  "resourceTypeMappings": [
+    {
+      "context": "Document",
+      "fetchDestination": null,
+      "mapped": "Document"
+    },
+    {
+      "context": "Document",
+      "fetchDestination": "iframe",
+      "mapped": "SubDocument"
+    },
+    {
+      "context": "Document",
+      "fetchDestination": "frame",
+      "mapped": "SubDocument"
+    },
+    {
+      "context": "Stylesheet",
+      "fetchDestination": null,
+      "mapped": "Stylesheet"
+    },
+    {
+      "context": "Image",
+      "fetchDestination": null,
+      "mapped": "Image"
+    },
+    {
+      "context": "Media",
+      "fetchDestination": null,
+      "mapped": "Media"
+    },
+    {
+      "context": "Font",
+      "fetchDestination": null,
+      "mapped": "Font"
+    },
+    {
+      "context": "Script",
+      "fetchDestination": null,
+      "mapped": "Script"
+    },
+    {
+      "context": "XmlHttpRequest",
+      "fetchDestination": null,
+      "mapped": "XmlHttpRequest"
+    },
+    {
+      "context": "Fetch",
+      "fetchDestination": null,
+      "mapped": "Fetch"
+    },
+    {
+      "context": "WebSocket",
+      "fetchDestination": null,
+      "mapped": "WebSocket"
+    },
+    {
+      "context": "Ping",
+      "fetchDestination": null,
+      "mapped": "Ping"
+    },
+    {
+      "context": "Other",
+      "fetchDestination": null,
+      "mapped": "Other"
+    }
+  ]
+}

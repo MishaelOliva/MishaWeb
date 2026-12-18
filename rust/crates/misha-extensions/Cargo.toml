@@ -1,0 +1,22 @@
+[package]
+name = "misha-extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CRX2/CRX3 verification, safe package extraction, manifest diffing, and userscripts."
+
+[dependencies]
+base64.workspace = true
+jiff.workspace = true
+misha-policy = { path = "../misha-policy" }
+p256.workspace = true
+rsa = { workspace = true, features = ["pkcs1v15"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+signature.workspace = true
+spki.workspace = true
+thiserror.workspace = true
+url.workspace = true
+zip.workspace = true

@@ -1,0 +1,589 @@
+{
+  "resolveAddress": [
+    {
+      "input": "",
+      "providerId": null,
+      "url": null,
+      "isStartPage": true,
+      "error": null
+    },
+    {
+      "input": "   ",
+      "providerId": null,
+      "url": null,
+      "isStartPage": true,
+      "error": null
+    },
+    {
+      "input": "about:blank",
+      "providerId": null,
+      "url": null,
+      "isStartPage": true,
+      "error": null
+    },
+    {
+      "input": "misha://start",
+      "providerId": null,
+      "url": null,
+      "isStartPage": false,
+      "error": "That address uses an unsupported or unsafe scheme"
+    },
+    {
+      "input": "https://example.com/path?a=1\u0026b=2",
+      "providerId": null,
+      "url": "https://example.com/path?a=1\u0026b=2",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "http://localhost:8080/health",
+      "providerId": null,
+      "url": "http://localhost:8080/health",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "example.org/docs",
+      "providerId": null,
+      "url": "https://example.org/docs",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "sub.domain.co.uk:8443/api",
+      "providerId": null,
+      "url": "https://sub.domain.co.uk:8443/api",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "127.0.0.1:3000/test",
+      "providerId": null,
+      "url": "http://127.0.0.1:3000/test",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "[::1]:8080/",
+      "providerId": null,
+      "url": "http://[::1]:8080/",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "rust lang gpui",
+      "providerId": null,
+      "url": "https://www.google.com/search?q=rust%20lang%20gpui",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "rust lang gpui",
+      "providerId": "google",
+      "url": "https://www.google.com/search?q=rust%20lang%20gpui",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "rust lang gpui",
+      "providerId": "unknown-provider",
+      "url": "https://www.google.com/search?q=rust%20lang%20gpui",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "javascript:alert(1)",
+      "providerId": null,
+      "url": null,
+      "isStartPage": false,
+      "error": "That address uses an unsupported or unsafe scheme"
+    },
+    {
+      "input": "data:text/html,hi",
+      "providerId": null,
+      "url": null,
+      "isStartPage": false,
+      "error": "That address uses an unsupported or unsafe scheme"
+    },
+    {
+      "input": "file:///C:/Windows/win.ini",
+      "providerId": null,
+      "url": "file:///C:/Windows/win.ini",
+      "isStartPage": false,
+      "error": null
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "providerId": null,
+      "url": null,
+      "isStartPage": false,
+      "error": "That address is too long"
+    }
+  ],
+  "urlSafety": [
+    {
+      "url": "https://example.com/page",
+      "isRecognizedAddressInput": true,
+      "isSafeHttpUrlFast": true,
+      "isSafeTopLevelUrl": true,
+      "isSafeTopLevelUrlAllowFile": true,
+      "isHttpUrl": true,
+      "isSafeDownloadUri": true,
+      "isLocalFileUrl": false
+    },
+    {
+      "url": "http://127.0.0.1:8080/",
+      "isRecognizedAddressInput": true,
+      "isSafeHttpUrlFast": true,
+      "isSafeTopLevelUrl": true,
+      "isSafeTopLevelUrlAllowFile": true,
+      "isHttpUrl": true,
+      "isSafeDownloadUri": true,
+      "isLocalFileUrl": false
+    },
+    {
+      "url": "https://user:secret@example.com/login",
+      "isRecognizedAddressInput": true,
+      "isSafeHttpUrlFast": true,
+      "isSafeTopLevelUrl": true,
+      "isSafeTopLevelUrlAllowFile": true,
+      "isHttpUrl": true,
+      "isSafeDownloadUri": true,
+      "isLocalFileUrl": false
+    },
+    {
+      "url": "javascript:void(0)",
+      "isRecognizedAddressInput": false,
+      "isSafeHttpUrlFast": false,
+      "isSafeTopLevelUrl": false,
+      "isSafeTopLevelUrlAllowFile": false,
+      "isHttpUrl": false,
+      "isSafeDownloadUri": false,
+      "isLocalFileUrl": false
+    },
+    {
+      "url": "data:text/plain,hello",
+      "isRecognizedAddressInput": false,
+      "isSafeHttpUrlFast": false,
+      "isSafeTopLevelUrl": false,
+      "isSafeTopLevelUrlAllowFile": false,
+      "isHttpUrl": false,
+      "isSafeDownloadUri": true,
+      "isLocalFileUrl": false
+    },
+    {
+      "url": "file:///C:/test.html",
+      "isRecognizedAddressInput": true,
+      "isSafeHttpUrlFast": false,
+      "isSafeTopLevelUrl": false,
+      "isSafeTopLevelUrlAllowFile": true,
+      "isHttpUrl": false,
+      "isSafeDownloadUri": false,
+      "isLocalFileUrl": true
+    },
+    {
+      "url": "about:blank",
+      "isRecognizedAddressInput": false,
+      "isSafeHttpUrlFast": false,
+      "isSafeTopLevelUrl": false,
+      "isSafeTopLevelUrlAllowFile": false,
+      "isHttpUrl": false,
+      "isSafeDownloadUri": false,
+      "isLocalFileUrl": false
+    },
+    {
+      "url": "ftp://example.com/archive.zip",
+      "isRecognizedAddressInput": false,
+      "isSafeHttpUrlFast": false,
+      "isSafeTopLevelUrl": false,
+      "isSafeTopLevelUrlAllowFile": false,
+      "isHttpUrl": false,
+      "isSafeDownloadUri": false,
+      "isLocalFileUrl": false
+    }
+  ],
+  "highRiskDownloads": [
+    {
+      "name": "report.pdf",
+      "isHighRisk": false
+    },
+    {
+      "name": "installer.exe",
+      "isHighRisk": true
+    },
+    {
+      "name": "script.ps1",
+      "isHighRisk": true
+    },
+    {
+      "name": "archive.zip",
+      "isHighRisk": false
+    },
+    {
+      "name": "macro.docm",
+      "isHighRisk": false
+    },
+    {
+      "name": "shortcut.lnk",
+      "isHighRisk": true
+    },
+    {
+      "name": "setup.msi",
+      "isHighRisk": true
+    },
+    {
+      "name": "photo.png",
+      "isHighRisk": false
+    },
+    {
+      "name": "bat.BAT",
+      "isHighRisk": true
+    },
+    {
+      "name": "helper.dll",
+      "isHighRisk": true
+    }
+  ],
+  "normalizeHosts": [
+    {
+      "input": "Example.COM.",
+      "normalized": "example.com"
+    },
+    {
+      "input": "https://Sub.Example.com:8443/path",
+      "normalized": "sub.example.com"
+    },
+    {
+      "input": "127.0.0.1",
+      "normalized": "127.0.0.1"
+    },
+    {
+      "input": "[2001:db8::1]",
+      "normalized": "2001:db8::1"
+    },
+    {
+      "input": "invalid host with spaces",
+      "normalized": null
+    },
+    {
+      "input": "",
+      "normalized": null
+    },
+    {
+      "input": "xn--bcher-kva.example",
+      "normalized": "xn--bcher-kva.example"
+    }
+  ],
+  "urlEquals": [
+    {
+      "left": "https://Example.COM/path?x=1",
+      "right": "https://example.com/path?x=1",
+      "equal": true
+    },
+    {
+      "left": "https://example.com:443/a",
+      "right": "https://example.com/a",
+      "equal": true
+    },
+    {
+      "left": "http://example.com:80/a",
+      "right": "http://example.com/a",
+      "equal": true
+    },
+    {
+      "left": "https://example.com/a#one",
+      "right": "https://example.com/a#two",
+      "equal": false
+    },
+    {
+      "left": "https://example.com/a",
+      "right": "https://example.com/b",
+      "equal": false
+    }
+  ],
+  "startupArgs": [
+    {
+      "args": [
+        "https://example.com/a%2Fb?token=x%26y"
+      ],
+      "restartAfterProcessId": null,
+      "restartAfterStartTimeUtcTicks": null,
+      "navigationArguments": [
+        "https://example.com/a%2Fb?token=x%26y"
+      ],
+      "resolvedAddress": "https://example.com/a%2Fb?token=x%26y"
+    },
+    {
+      "args": [
+        "--restart-after-pid",
+        "4242",
+        "https://example.com/a%2Fb?token=x%26y"
+      ],
+      "restartAfterProcessId": 4242,
+      "restartAfterStartTimeUtcTicks": null,
+      "navigationArguments": [
+        "https://example.com/a%2Fb?token=x%26y"
+      ],
+      "resolvedAddress": "https://example.com/a%2Fb?token=x%26y"
+    },
+    {
+      "args": [
+        "--restart-after-pid",
+        "not-a-pid",
+        "https://example.com/a%2Fb?token=x%26y"
+      ],
+      "restartAfterProcessId": null,
+      "restartAfterStartTimeUtcTicks": null,
+      "navigationArguments": [
+        "https://example.com/a%2Fb?token=x%26y"
+      ],
+      "resolvedAddress": "https://example.com/a%2Fb?token=x%26y"
+    },
+    {
+      "args": [
+        "--restart-after-pid",
+        "4242",
+        "--restart-wait-start-ticks",
+        "123456789",
+        "https://mishaweb.dev/"
+      ],
+      "restartAfterProcessId": 4242,
+      "restartAfterStartTimeUtcTicks": 123456789,
+      "navigationArguments": [
+        "https://mishaweb.dev/"
+      ],
+      "resolvedAddress": "https://mishaweb.dev/"
+    },
+    {
+      "args": [
+        "--private-probe",
+        "--user-data-dir=C:\\Temp\\Probe",
+        "http://127.0.0.1/probe?token=abc"
+      ],
+      "restartAfterProcessId": null,
+      "restartAfterStartTimeUtcTicks": null,
+      "navigationArguments": [
+        "--private-probe",
+        "--user-data-dir=C:\\Temp\\Probe",
+        "http://127.0.0.1/probe?token=abc"
+      ],
+      "resolvedAddress": "http://127.0.0.1/probe?token=abc"
+    }
+  ],
+  "publicSuffix": [
+    {
+      "host": "www.example.com",
+      "siteKey": "example.com"
+    },
+    {
+      "host": "a.b.bbc.co.uk",
+      "siteKey": "bbc.co.uk"
+    },
+    {
+      "host": "sub.user.github.io",
+      "siteKey": "user.github.io"
+    },
+    {
+      "host": "foo.bar.compute.amazonaws.com",
+      "siteKey": "foo.bar.compute.amazonaws.com"
+    },
+    {
+      "host": "city.yokohama.jp",
+      "siteKey": "city.yokohama.jp"
+    },
+    {
+      "host": "metro.tokyo.jp",
+      "siteKey": "metro.tokyo.jp"
+    },
+    {
+      "host": "127.0.0.1",
+      "siteKey": "127.0.0.1"
+    },
+    {
+      "host": "[::1]",
+      "siteKey": "[::1]"
+    },
+    {
+      "host": "localhost",
+      "siteKey": "localhost"
+    },
+    {
+      "host": "WWW.YOUTUBE.COM.",
+      "siteKey": "youtube.com"
+    }
+  ],
+  "textSafety": [
+    {
+      "input": "  Hello\r\n\tWorld  ",
+      "singleLine64": "Hello   World",
+      "urlDisplay64": "Hello   World",
+      "hostDisplay32": "Invalid address",
+      "noSurrogates": "  Hello\r\n\tWorld  ",
+      "truncated24": "  Hello\r\n\tWorld  "
+    },
+    {
+      "input": "https://user:secret@example.com/path?q=1",
+      "singleLine64": "https://user:secret@example.com/path?q=1",
+      "urlDisplay64": "\u26A0 credentials hidden \u00B7 https://example.com/path?q=1",
+      "hostDisplay32": "example.com",
+      "noSurrogates": "https://user:secret@example.com/path?q=1",
+      "truncated24": "https://user:secret@exa\u2026"
+    },
+    {
+      "input": "https://example.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "singleLine64": "https://example.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026",
+      "urlDisplay64": "https://example.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u2026",
+      "hostDisplay32": "example.com",
+      "noSurrogates": "https://example.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "truncated24": "https://example.com/xxx\u2026"
+    },
+    {
+      "input": "Prefix \uFFFD Suffix",
+      "singleLine64": "Prefix  Suffix",
+      "urlDisplay64": "Prefix  Suffix",
+      "hostDisplay32": "Invalid address",
+      "noSurrogates": "Prefix  Suffix",
+      "truncated24": "Prefix \uFFFD Suffix"
+    }
+  ],
+  "cleanLinks": [
+    {
+      "input": "https://example.com/article?utm_source=x\u0026utm_medium=y\u0026id=42",
+      "cleaned": "https://example.com/article?id=42",
+      "tryCleanChanged": true,
+      "tryCleanOutput": "https://example.com/article?id=42"
+    },
+    {
+      "input": "https://shop.example/item?fbclid=abc123\u0026gclid=xyz\u0026ref=nav\u0026sku=9",
+      "cleaned": "https://shop.example/item?ref=nav\u0026sku=9",
+      "tryCleanChanged": true,
+      "tryCleanOutput": "https://shop.example/item?ref=nav\u0026sku=9"
+    },
+    {
+      "input": "https://cdn.example/download?file=app.zip\u0026utm_campaign=launch\u0026x-amz-signature=deadbeef",
+      "cleaned": "https://cdn.example/download?file=app.zip\u0026utm_campaign=launch\u0026x-amz-signature=deadbeef",
+      "tryCleanChanged": false,
+      "tryCleanOutput": "https://cdn.example/download?file=app.zip\u0026utm_campaign=launch\u0026x-amz-signature=deadbeef"
+    },
+    {
+      "input": "https://auth.example/callback?utm_source=mail\u0026token=signed-jwt\u0026state=ok",
+      "cleaned": "https://auth.example/callback?utm_source=mail\u0026token=signed-jwt\u0026state=ok",
+      "tryCleanChanged": false,
+      "tryCleanOutput": "https://auth.example/callback?utm_source=mail\u0026token=signed-jwt\u0026state=ok"
+    },
+    {
+      "input": "javascript:alert(1)",
+      "cleaned": "javascript:alert(1)",
+      "tryCleanChanged": false,
+      "tryCleanOutput": "javascript:alert(1)"
+    }
+  ],
+  "communicationCompatibility": [
+    {
+      "topLevelUrl": "https://www.messenger.com/t/123",
+      "requestUrl": "wss://edge-chat.messenger.com/chat",
+      "resourceType": "WebSocket",
+      "mediaGranted": false,
+      "isCallSite": true,
+      "bypassShield": true,
+      "bypassComms": true,
+      "trustedPopupSelf": true,
+      "trustedPopupEvil": false
+    },
+    {
+      "topLevelUrl": "https://discord.com/channels/1/2",
+      "requestUrl": "https://gateway.discord.gg/?v=10",
+      "resourceType": "WebSocket",
+      "mediaGranted": true,
+      "isCallSite": true,
+      "bypassShield": true,
+      "bypassComms": true,
+      "trustedPopupSelf": true,
+      "trustedPopupEvil": false
+    },
+    {
+      "topLevelUrl": "https://meet.example.com/room",
+      "requestUrl": "wss://meet.example.com/ws",
+      "resourceType": "WebSocket",
+      "mediaGranted": true,
+      "isCallSite": false,
+      "bypassShield": true,
+      "bypassComms": false,
+      "trustedPopupSelf": false,
+      "trustedPopupEvil": false
+    }
+  ],
+  "websiteTheme": [
+    {
+      "globalDark": true,
+      "url": "https://news.example.com/",
+      "excluded": false,
+      "shouldApplyAutoDark": true,
+      "cdpParams": "{\u0022enabled\u0022:true}"
+    },
+    {
+      "globalDark": true,
+      "url": "https://docs.example.com/spec",
+      "excluded": true,
+      "shouldApplyAutoDark": false,
+      "cdpParams": "{}"
+    }
+  ],
+  "sitePreferences": [
+    {
+      "url": "https://example.com/a",
+      "audioOutputPolicy": "AllowAll",
+      "audioInputPolicy": "AskEveryTime",
+      "host": "example.com",
+      "zoom": 1.5,
+      "isMuted": false,
+      "shouldMuteAudio": false,
+      "canRequestMicrophone": true,
+      "autoDecision": null
+    },
+    {
+      "url": "https://noisy.example/v",
+      "audioOutputPolicy": "AllowAll",
+      "audioInputPolicy": "SpecificSitesOnly",
+      "host": "noisy.example",
+      "zoom": 1,
+      "isMuted": true,
+      "shouldMuteAudio": true,
+      "canRequestMicrophone": false,
+      "autoDecision": false
+    },
+    {
+      "url": "https://music.example/play",
+      "audioOutputPolicy": "SpecificSitesOnly",
+      "audioInputPolicy": "AskEveryTime",
+      "host": "music.example",
+      "zoom": 1,
+      "isMuted": false,
+      "shouldMuteAudio": false,
+      "canRequestMicrophone": true,
+      "autoDecision": null
+    },
+    {
+      "url": "https://call.example/room",
+      "audioOutputPolicy": "MuteAll",
+      "audioInputPolicy": "AskEveryTime",
+      "host": "call.example",
+      "zoom": 1,
+      "isMuted": false,
+      "shouldMuteAudio": true,
+      "canRequestMicrophone": true,
+      "autoDecision": true
+    },
+    {
+      "url": "https://blocked.example/mic",
+      "audioOutputPolicy": "AllowAll",
+      "audioInputPolicy": "AskEveryTime",
+      "host": "blocked.example",
+      "zoom": 1,
+      "isMuted": false,
+      "shouldMuteAudio": false,
+      "canRequestMicrophone": false,
+      "autoDecision": false
+    }
+  ]
+}

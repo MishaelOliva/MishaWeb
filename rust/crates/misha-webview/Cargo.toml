@@ -1,0 +1,15 @@
+[package]
+name = "misha-webview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Platform-agnostic WebView2 traits, geometry caching, config builders, shortcuts, document scripts, and adblock stats."
+
+[dependencies]
+misha-adblock = { path = "../misha-adblock" }
+misha-extensions = { path = "../misha-extensions" }
+misha-policy = { path = "../misha-policy" }
+misha-scripts = { path = "../misha-scripts" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

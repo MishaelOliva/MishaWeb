@@ -7,27 +7,14 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, '..', 'desktop', 'AdBlockDocumentScript.cs'), 'utf8');
+const scriptsDir = join(here, '..', 'shared', 'scripts');
 
-function extractRawLiteral(text, name) {
-  const regex = new RegExp(`(?:public|private) (?:const|static readonly) string ${name}\\s*=\\s*"""\\r?\\n([\\s\\S]*?)\\r?\\n\\s*""";`);
-  const match = text.match(regex);
-  assert.ok(match, `AdBlockDocumentScript.cs is missing ${name} raw string literal`);
-  const lines = match[1].split(/\r?\n/);
-  const minIndent = lines
-    .filter((l) => l.trim().length > 0)
-    .reduce((min, l) => Math.min(min, l.match(/^[ \t]*/)[0].length), Infinity);
-  return lines.map((l) => l.slice(Number.isFinite(minIndent) ? minIndent : 0)).join('\n');
+function loadSharedScript(fileName) {
+  const text = readFileSync(join(scriptsDir, fileName), 'utf8').replace(/\r\n/g, '\n');
+  return text.endsWith('\n') ? text.slice(0, -1) : text;
 }
 
-function extractYouTubeHeaderSnippet(text) {
-  const regex = /public (?:const|static readonly) string YouTubeRuntimeSource\s*=\s*"\(\(\) => \{\\n"\s*\+\s*SharedYouTubeBootstrapPrefix\s*\+\s*"\\n"\s*\+\s*"""\r?\n([\s\S]*?)\r?\n\s*"""/;
-  const match = text.match(regex);
-  assert.ok(match, 'AdBlockDocumentScript.cs is missing YouTubeRuntimeSource header snippet');
-  return match[1];
-}
-
-const universalBootstrap = extractRawLiteral(source, 'UniversalBootstrapSource');
+const universalBootstrap = loadSharedScript('adblock-universal-bootstrap.js');
 assert.ok(
   Buffer.byteLength(universalBootstrap, 'utf8') <= 3_000,
   `UniversalBootstrapSource exceeded 3 KB budget (${Buffer.byteLength(universalBootstrap, 'utf8')} bytes)`
@@ -38,13 +25,13 @@ assert.ok(!universalBootstrap.includes('[class*="advert"]'), 'Universal bootstra
 
 const youTubeRuntime =
   '(() => {\n' +
-  extractRawLiteral(source, 'SharedYouTubeBootstrapPrefix') +
+  loadSharedScript('adblock-youtube-prefix.js') +
   '\n' +
-  extractYouTubeHeaderSnippet(source) +
+  loadSharedScript('adblock-youtube-runtime-header.js') +
   '\n' +
-  extractRawLiteral(source, 'SharedYouTubeBody') +
+  loadSharedScript('adblock-youtube-body.js') +
   '\n' +
-  extractRawLiteral(source, 'SharedYouTubeTrailer');
+  loadSharedScript('adblock-youtube-trailer.js');
 
 function runYouTubeSandbox({ pathname = '/watch', hidden = false, initialFetch = null } = {}) {
   let nextTimerId = 0;

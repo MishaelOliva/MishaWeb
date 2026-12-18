@@ -1,0 +1,50 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+version = "3.0.0"
+license = "MIT"
+
+[workspace.dependencies]
+windows = "0.62"
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+webview2-com = "0.39.1"
+mimalloc = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rkyv = "0.8"
+thiserror = "2"
+memchr = "2"
+url = "2"
+idna = "1"
+percent-encoding = "2"
+regex-automata = "0.4"
+memmap2 = "0.9"
+rustc-hash = "2"
+base64 = "0.23"
+jiff = { version = "0.2", features = ["serde"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+sha1 = { version = "0.11", features = ["oid"] }
+sha2 = { version = "0.11", features = ["oid"] }
+rsa = { version = "0.10", features = ["sha1"] }
+p256 = { version = "0.14", features = ["ecdsa"] }
+signature = "3"
+spki = "0.8"
+criterion = "0.8"
+
+[profile.dev-fast]
+inherits = "dev"
+codegen-units = 256
+
+[profile.dev-fast.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+panic = "abort"
+strip = "symbols"

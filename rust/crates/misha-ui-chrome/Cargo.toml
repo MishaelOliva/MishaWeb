@@ -1,0 +1,16 @@
+[package]
+name = "misha-ui-chrome"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui = { workspace = true }
+misha-extensions = { path = "../misha-extensions" }
+misha-layout = { path = "../misha-layout" }
+misha-policy = { path = "../misha-policy" }
+misha-state = { path = "../misha-state" }
+misha-suggest = { path = "../misha-suggest" }
+misha-tabs = { path = "../misha-tabs" }
+misha-ui-theme = { path = "../misha-ui-theme" }
+misha-webview = { path = "../misha-webview" }

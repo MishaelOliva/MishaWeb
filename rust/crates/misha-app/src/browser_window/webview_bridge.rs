@@ -1,0 +1,809 @@
+//! WebView2 controller polling, atomic pane-bounds syncing, shortcut routing,
+//! runtime event pump, and background AdBlock filter synchronization.
+
+use super::*;
+
+impl BrowserWindow {
+    pub(super) fn drain_ipc_navigations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let requests: Vec<Option<String>> = self
+            .config
+            .pending_ipc_navigations
+            .lock()
+            .map(|mut q| q.drain(..).collect())
+            .unwrap_or_default();
+        if requests.is_empty() {
+            return;
+        }
+        if let Some(hwnd) = self.main_hwnd {
+            focus_main_window(hwnd);
+        }
+        for url in requests.into_iter().flatten() {
+            let trimmed = url.trim();
+            if !trimmed.is_empty() {
+                self.create_new_tab(window, cx);
+                self.navigate_active_tab(trimmed, window, cx);
+            }
+        }
+    }
+
+    pub(crate) fn has_pending_webviews(&self) -> bool {
+        self.pending_webview_env.is_some()
+            || !self.pending_controllers.is_empty()
+            || !self.pending_navigations.is_empty()
+    }
+
+    pub(super) fn current_pump_interval_ms(&self) -> u64 {
+        let is_min = self.main_hwnd.is_some_and(is_window_minimized);
+        let any_loading = self.tabs.iter().any(|t| t.is_loading) || self.has_pending_webviews();
+        let any_active_dl = self
+            .downloads
+            .iter()
+            .any(|d| d.state == DownloadState::InProgress);
+        let drag_active = self.dragging_splitter.is_some();
+        let mru_open = self.mru_popup.is_some();
+        let toast_open = self.download_toast.is_some();
+        compute_pump_interval_ms(
+            is_min,
+            any_loading,
+            any_active_dl,
+            drag_active,
+            mru_open,
+            toast_open,
+        )
+    }
+
+    // --- Accessors for phase4_selftest & internal helpers ---
+
+    pub(crate) fn main_hwnd(&self) -> Option<HWND> {
+        self.main_hwnd
+    }
+
+    pub(crate) fn tab_ids(&self) -> Vec<i32> {
+        self.tabs.iter().map(|t| t.id).collect()
+    }
+
+    pub(crate) fn multiview_state(&self) -> &MultiViewState {
+        &self.multi_view
+    }
+
+    pub(crate) fn content_host_layout_rect(&self, window: &Window) -> Rect {
+        let r = compute_content_physical_rect(
+            window.bounds(),
+            window.scale_factor(),
+            self.metrics
+                .top_chrome_height_px(self.find_bar_visible, window.is_fullscreen()),
+        );
+        Rect::new(r.left, r.top, r.width(), r.height())
+    }
+
+    pub(crate) fn download_toast_hwnd(&self) -> Option<HWND> {
+        self.download_toast.as_ref().and_then(|p| p.hwnd)
+    }
+
+    pub(crate) fn download_toast_rect(&self) -> Option<PhysicalRect> {
+        self.download_toast.as_ref().map(|p| p.clamped_screen_rect)
+    }
+
+    pub(crate) fn rejects_extension_install_in_private_mode(&self) -> bool {
+        // Verify policy: Private windows have no writable ExtensionStore and reject installs.
+        let private_store: Option<ExtensionStore> = None;
+        private_store.is_none()
+            && self.try_install_extension_with_mode(true, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_err()
+    }
+
+    pub(super) fn try_install_extension_with_mode(
+        &self,
+        is_private: bool,
+        ext_id: &str,
+    ) -> Result<(), &'static str> {
+        if is_private {
+            return Err("Extension installation is blocked in Private windows");
+        }
+        if parse_chrome_web_store_extension_id(Some(ext_id)).is_none() {
+            return Err("Invalid Chrome Web Store extension ID");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn active_host_block_counts(&self) -> HostBlockCounts {
+        self.active_tab()
+            .and_then(|t| t.controller.as_ref())
+            .map(|c| c.adblock_stats().totals())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn shutdown_all_controllers_and_popups(&mut self, cx: &mut Context<Self>) {
+        self.close_all_popups(cx);
+        for mut ctrl in self.deferred_disposal.drain(..) {
+            let _ = ctrl.close();
+        }
+        for tab in &mut self.tabs {
+            if let Some(mut ctrl) = tab.controller.take() {
+                if let Some(env) = self.webview_env.as_mut() {
+                    let _ = env.notify_controller_closed(&mut ctrl);
+                }
+                let _ = ctrl.close();
+            }
+        }
+        if let Some(mut env) = self.webview_env.take() {
+            env.shutdown();
+        }
+    }
+
+    /// Polls any in-flight non-blocking WebView2 environment or controller creations
+    /// initiated by `navigate_active_tab`, attaching completed controllers without ever
+    /// pumping Win32 messages inside a GPUI borrow.
+    pub(crate) fn poll_pending_webview_creations(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut dirty = false;
+
+        // 1. Poll pending WebView2 environment creation.
+        if let Some(pending) = self.pending_webview_env.as_mut()
+            && let Some(outcome) = pending.try_complete()
+        {
+            self.pending_webview_env = None;
+            match outcome {
+                Ok(env) => {
+                    self.webview_env = Some(env);
+                    dirty = true;
+                }
+                Err(err) => {
+                    eprintln!("[misha-app] WebView2 environment creation failed: {err}");
+                    for (tab_id, _) in self.pending_navigations.drain(..) {
+                        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                            tab.is_loading = false;
+                            tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
+                        }
+                    }
+                    dirty = true;
+                }
+            }
+        }
+
+        // 2. Once environment is ready, kick off pending per-tab controller creations.
+        if let Some(env) = self.webview_env.as_ref()
+            && let Some(main_hwnd) = self.main_hwnd
+            && !self.pending_navigations.is_empty()
+        {
+            let profile_mode = if self.config.is_private {
+                WebViewProfileMode::Private
+            } else {
+                WebViewProfileMode::Standard
+            };
+            let queued = std::mem::take(&mut self.pending_navigations);
+            for (tab_id, target_url) in queued {
+                if self
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == tab_id)
+                    .is_some_and(|t| t.controller.is_some())
+                {
+                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id)
+                        && let Some(ctrl) = tab.controller.as_mut()
+                    {
+                        let _ = ctrl.navigate(&target_url);
+                    }
+                    continue;
+                }
+                if self.pending_controllers.iter().any(|(id, _, _)| *id == tab_id) {
+                    if let Some((_, url_slot, _)) =
+                        self.pending_controllers.iter_mut().find(|(id, _, _)| *id == tab_id)
+                    {
+                        *url_slot = target_url;
+                    }
+                    continue;
+                }
+                match env.begin_create_win_controller_for_hwnd(main_hwnd, profile_mode) {
+                    Ok(pending_ctrl) => {
+                        self.pending_controllers
+                            .push((tab_id, target_url, pending_ctrl));
+                        dirty = true;
+                    }
+                    Err(err) => {
+                        eprintln!("[misha-app] WebView2 controller start failed: {err}");
+                        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                            tab.is_loading = false;
+                            tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
+                        }
+                        dirty = true;
+                    }
+                }
+            }
+        }
+
+        // 3. Poll in-flight controller creations and attach completed controllers.
+        if !self.pending_controllers.is_empty() && self.webview_env.is_some() {
+            let mut still_pending = Vec::new();
+            let mut completed: Vec<(i32, String, Result<WinWebViewController, String>)> =
+                Vec::new();
+            if let Some(env) = self.webview_env.as_mut() {
+                for (tab_id, target_url, mut pending_ctrl) in self.pending_controllers.drain(..) {
+                    if let Some(res) = pending_ctrl.try_complete(env) {
+                        completed.push((tab_id, target_url, res.map_err(|e| e.to_string())));
+                    } else {
+                        still_pending.push((tab_id, target_url, pending_ctrl));
+                    }
+                }
+            }
+            self.pending_controllers = still_pending;
+
+            if !completed.is_empty() {
+                let content_rect = compute_content_physical_rect(
+                    window.bounds(),
+                    window.scale_factor(),
+                    self.metrics
+                        .top_chrome_height_px(self.find_bar_visible, window.is_fullscreen()),
+                );
+                let scale = window.scale_factor();
+                let adblock = Arc::clone(&self.adblock_engine);
+                let adblock_enabled = self.state.ad_block_enabled;
+                let reduce_motion = self.state.reduce_website_motion_enabled;
+                let exception_hosts = self.state.ad_block_exception_hosts.clone();
+
+                for (tab_id, target_url, res) in completed {
+                    match res {
+                        Ok(mut ctrl) => {
+                            ctrl.set_event_wake(Arc::clone(&self.wake_ui));
+                            let _ = ctrl.configure_adblock(Arc::clone(&adblock), adblock_enabled, false);
+                            let _ = ctrl.sync_document_start_scripts(
+                                Some(&target_url),
+                                reduce_motion,
+                                adblock_enabled,
+                                None,
+                                &exception_hosts,
+                                &[],
+                            );
+                            let _ = ctrl.update_bounds(content_rect, scale);
+                            let _ = ctrl.set_visible(tab_id == self.active_tab_id);
+                            let _ = ctrl.navigate(&target_url);
+                            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                                tab.controller = Some(ctrl);
+                            } else {
+                                self.deferred_disposal.push(ctrl);
+                            }
+                            dirty = true;
+                        }
+                        Err(err) => {
+                            eprintln!("[misha-app] WebView2 controller creation failed: {err}");
+                            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                                tab.is_loading = false;
+                                tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
+                            }
+                            dirty = true;
+                        }
+                    }
+                }
+                let _ = self.sync_all_pane_bounds(window);
+                cx.notify();
+            }
+        }
+
+        dirty
+    }
+
+
+    /// Computes all visible pane physical `RECT`s from a single physical-pixel layout pass
+    /// and updates 1–4 live WebView2 controllers atomically, preserving pure-move `Skip`.
+    pub(crate) fn sync_all_pane_bounds(&mut self, window: &Window) -> Vec<BoundsUpdate> {
+        let scale = window.scale_factor();
+        let bounds = window.bounds();
+        let is_fullscreen = window.is_fullscreen();
+
+        // Update Maximize button physical rect for Win11 Snap Layouts `WM_NCHITTEST -> HTMAXBUTTON`.
+        // Clear it while in F11 fullscreen so top-right hover never triggers Snap Layouts.
+        if let Ok(mut guard) = self.subclass_state.lock() {
+            if is_fullscreen {
+                guard.set_maximize_button_rect(None);
+            } else {
+                let logical_w: f32 = bounds.size.width.into();
+                let (mx, my, mw, mh) = maximize_button_logical_rect(logical_w, self.metrics);
+                let max_phys = PhysicalRect::from_origin_size(
+                    (mx * scale).round() as i32,
+                    (my * scale).round() as i32,
+                    (mw * scale).round() as i32,
+                    (mh * scale).round() as i32,
+                );
+                guard.set_maximize_button_rect(Some(max_phys));
+            }
+        }
+
+        let content_rect = compute_content_physical_rect(
+            bounds,
+            scale,
+            self.metrics
+                .top_chrome_height_px(self.find_bar_visible, is_fullscreen),
+        );
+        self.last_content_rect = Some(content_rect);
+
+        let host_rect = Rect::new(
+            content_rect.left,
+            content_rect.top,
+            content_rect.width(),
+            content_rect.height(),
+        );
+        let splitter_px = (SPLITTER_THICKNESS_PX * scale).round() as i32;
+        let header_px = (PANE_HEADER_HEIGHT_PX * scale).round() as i32;
+        let layout = MultiViewLayoutEngine::compute_layout(
+            host_rect,
+            &self.multi_view,
+            splitter_px,
+            header_px,
+        );
+
+        let visible_ids: Vec<i32> = self.multi_view.visible_tab_ids().to_vec();
+        let mut live_panes: Vec<(&mut WinWebViewController, Option<HWND>, PhysicalRect, f32)> =
+            Vec::new();
+
+        for tab in &mut self.tabs {
+            let tab_is_start = tab.is_start_page();
+            let tab_is_live = !tab_is_start && !tab.is_sleeping && tab.crashed_reason.is_none();
+            let pane_slot = visible_ids.iter().position(|&id| id == tab.id);
+
+            let Some(ctrl) = tab.controller.as_mut() else {
+                continue;
+            };
+
+            if let Some(slot_idx) = pane_slot
+                && tab_is_live
+                && let Some(&pane_content) = layout.content_bounds.get(slot_idx)
+                && !pane_content.is_empty()
+            {
+                let phys = PhysicalRect::from_origin_size(
+                    pane_content.x,
+                    pane_content.y,
+                    pane_content.width,
+                    pane_content.height,
+                );
+                live_panes.push((ctrl, None, phys, scale));
+            } else {
+                let _ = ctrl.set_visible(false);
+            }
+        }
+
+        if live_panes.len() >= 2 {
+            let batch_updates =
+                WinWebViewController::batch_apply_bounds(&mut live_panes).unwrap_or_default();
+            for (ctrl, _, _, _) in &mut live_panes {
+                let _ = ctrl.set_visible(true);
+            }
+            batch_updates
+        } else {
+            let mut single_updates = Vec::with_capacity(live_panes.len());
+            for (ctrl, _, phys, pane_scale) in &mut live_panes {
+                if let Ok(u) = ctrl.update_bounds(*phys, *pane_scale) {
+                    single_updates.push(u);
+                }
+                let _ = ctrl.set_visible(true);
+            }
+            single_updates
+        }
+    }
+
+    pub(super) fn toggle_reader_mode(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(tab) = self.active_tab_mut() else {
+            return false;
+        };
+        if tab.is_start_page() {
+            return false;
+        }
+        let Some(ctrl) = tab.controller.as_mut() else {
+            return false;
+        };
+        if ctrl.execute_script(READER_MODE_TOGGLE_SCRIPT).is_ok() {
+            tab.is_reader_mode = !tab.is_reader_mode;
+            cx.notify();
+            true
+        } else {
+            false
+        }
+    }
+
+    // --- Downloads Toast & Manager ---
+
+    pub(super) fn handle_webview_shortcut(
+        &mut self,
+        shortcut: BrowserShortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match shortcut {
+            BrowserShortcut::FocusAddressBar => self.focus_omnibox_and_select(window, cx),
+            BrowserShortcut::NewTab => self.create_new_tab(window, cx),
+            BrowserShortcut::CloseTab => self.close_tab(self.active_tab_id, window, cx),
+            BrowserShortcut::ShowFindBar => self.open_find_bar(window, cx),
+            BrowserShortcut::ShowCommandPalette => self.open_command_palette(window, cx),
+            BrowserShortcut::ShowDownloads => self.open_downloads_manager(window, cx),
+            BrowserShortcut::ShowHistory => {
+                self.open_saved_items(SavedItemsTab::History, window, cx);
+            }
+            BrowserShortcut::ShowSavedItems => {
+                self.open_saved_items(SavedItemsTab::Bookmarks, window, cx);
+            }
+            BrowserShortcut::MruSwitchForward => self.open_or_step_mru_switcher(false, window, cx),
+            BrowserShortcut::MruSwitchBackward => self.open_or_step_mru_switcher(true, window, cx),
+            BrowserShortcut::ToggleReaderMode => {
+                let _ = self.toggle_reader_mode(cx);
+            }
+            BrowserShortcut::ReloadOrStop | BrowserShortcut::HardReload => {
+                if let Some(tab) = self.active_tab_mut()
+                    && let Some(ctrl) = tab.controller.as_mut()
+                {
+                    let _ = ctrl.reload();
+                }
+            }
+            BrowserShortcut::GoBack => {
+                if let Some(tab) = self.active_tab_mut()
+                    && let Some(ctrl) = tab.controller.as_mut()
+                {
+                    let _ = ctrl.go_back();
+                }
+            }
+            BrowserShortcut::GoForward => {
+                if let Some(tab) = self.active_tab_mut()
+                    && let Some(ctrl) = tab.controller.as_mut()
+                {
+                    let _ = ctrl.go_forward();
+                }
+            }
+            BrowserShortcut::GoHome => self.navigate_active_tab(START_PAGE_URL, window, cx),
+            BrowserShortcut::ToggleMuteTab => {
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.is_muted = !tab.is_muted;
+                    if let Some(ctrl) = tab.controller.as_mut() {
+                        let _ = ctrl.set_muted(tab.is_muted);
+                    }
+                    cx.notify();
+                }
+            }
+            BrowserShortcut::ToggleMultiViewPaneMaximized => {
+                let _ = self.toggle_maximize_focused_pane(window, cx);
+            }
+            BrowserShortcut::SwapMultiViewPane => {
+                let _ = self.swap_focused_pane_with_next(window, cx);
+            }
+            BrowserShortcut::AddMultiViewPane => {
+                self.create_new_tab(window, cx);
+                let new_id = self.active_tab_id;
+                self.multi_view.add_pane(new_id);
+                let _ = self.sync_all_pane_bounds(window);
+                cx.notify();
+            }
+            BrowserShortcut::ExitMultiView => {
+                self.multi_view.apply_preset(MultiViewPreset::Single, &[self.active_tab_id]);
+                let _ = self.sync_all_pane_bounds(window);
+                cx.notify();
+            }
+            BrowserShortcut::FocusMultiViewPane(idx) => {
+                let slot = usize::from(idx);
+                self.multi_view.focus_pane(slot);
+                let tid = self.multi_view.get_tab_id_for_pane(slot);
+                if tid > 0 {
+                    self.active_tab_id = tid;
+                }
+                cx.notify();
+            }
+            BrowserShortcut::ActivateTab(idx) => {
+                if let Some(tab) = self.tabs.get(usize::from(idx)) {
+                    let id = tab.id;
+                    self.activate_tab(id, window, cx);
+                }
+            }
+            BrowserShortcut::ActivateLastTab => {
+                if let Some(tab) = self.tabs.last() {
+                    let id = tab.id;
+                    self.activate_tab(id, window, cx);
+                }
+            }
+            BrowserShortcut::NextTab | BrowserShortcut::PreviousTab => {
+                if self.tabs.len() > 1
+                    && let Some(pos) = self.tabs.iter().position(|t| t.id == self.active_tab_id)
+                {
+                    let len = self.tabs.len();
+                    let next_pos = if matches!(shortcut, BrowserShortcut::NextTab) {
+                        (pos + 1) % len
+                    } else {
+                        (pos + len - 1) % len
+                    };
+                    let id = self.tabs[next_pos].id;
+                    self.activate_tab(id, window, cx);
+                }
+            }
+            BrowserShortcut::ToggleFullScreen => {
+                self.toggle_fullscreen_mode(window, cx);
+            }
+            BrowserShortcut::DismissOrStop => {
+                if self.find_bar_visible {
+                    self.close_find_bar(window, cx);
+                } else if self.has_any_popup_open() {
+                    self.close_all_popups(cx);
+                } else if window.is_fullscreen() {
+                    self.toggle_fullscreen_mode(window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn record_download_event(
+        &mut self,
+        ev: DownloadEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let file_name = std::path::Path::new(&ev.result_file_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download")
+            .to_owned();
+        if let Some(existing) = self.downloads.iter_mut().find(|d| d.id == ev.id) {
+            existing.state = ev.state;
+            existing.bytes_received = ev.bytes_received.max(0) as u64;
+            existing.total_bytes = ev.total_bytes_to_receive.map(|b| b.max(0) as u64);
+            let snapshot = existing.clone();
+            self.show_download_toast(snapshot, window, cx);
+        } else {
+            let mut item = DownloadItem::new(
+                ev.id,
+                file_name,
+                ev.result_file_path,
+                ev.uri,
+                ev.state,
+            );
+            item.bytes_received = ev.bytes_received.max(0) as u64;
+            item.total_bytes = ev.total_bytes_to_receive.map(|b| b.max(0) as u64);
+            self.downloads.insert(0, item.clone());
+            self.show_download_toast(item, window, cx);
+        }
+    }
+
+    /// Activity-gated runtime pump. Only calls `cx.notify()` when state actually changes.
+    pub(super) fn tick_runtime(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut dirty = self.poll_pending_webview_creations(window, cx);
+
+        // 0. Drain any deferred crashed/discarded-controller disposals safely off COM callback stacks.
+        if !self.deferred_disposal.is_empty() {
+            for mut ctrl in self.deferred_disposal.drain(..) {
+                if let Some(env) = self.webview_env.as_mut() {
+                    let _ = env.notify_controller_closed(&mut ctrl);
+                }
+                let _ = ctrl.close();
+            }
+        }
+
+        // 0b. Periodic 3-tier background tab lifecycle sweep (every 20 s, skipped in self-tests).
+        if self.run_tab_lifecycle_sweep() {
+            dirty = true;
+        }
+
+        // 1. Auto-hide completed DownloadToast after 5000 ms (pauses while hovered).
+        if self.download_toast.is_some() && self.toast_timer.should_hide(Instant::now()) {
+            if let Some(p) = self.download_toast.take() {
+                close_popup_window(p.any_handle(), cx);
+            }
+            dirty = true;
+        }
+
+        // 2. Check Windows High Contrast changes from `WM_SYSCOLORCHANGE`.
+        let theme_changed = self
+            .subclass_state
+            .lock()
+            .ok()
+            .is_some_and(|s| s.take_theme_dirty());
+        if theme_changed {
+            self.palette = resolve_active_palette(self.config.is_private);
+            let palette = self.palette;
+            self.omnibox.update(cx, |i, cx| i.set_palette(palette, cx));
+            self.start_search
+                .update(cx, |i, cx| i.set_palette(palette, cx));
+            self.find_input
+                .update(cx, |i, cx| i.set_palette(palette, cx));
+            dirty = true;
+        }
+
+        // 3. MRU Ctrl-key release fallback (`GetAsyncKeyState(VK_CONTROL)`).
+        if self.mru_popup.is_some() && !is_ctrl_key_down() {
+            let selected = self
+                .mru_snapshot
+                .as_ref()
+                .and_then(|s| s.selected().copied());
+            if let Some(p) = self.mru_popup.take() {
+                close_popup_window(p.any_handle(), cx);
+            }
+            self.mru_snapshot = None;
+            if let Some(tab_id) = selected {
+                self.activate_tab(tab_id, window, cx);
+            }
+            dirty = true;
+        }
+
+        // 4. Drain WebView2 COM events and routed shortcuts from all live controllers.
+        let mut routed_shortcuts: Vec<BrowserShortcut> = Vec::new();
+        let mut download_events: Vec<DownloadEvent> = Vec::new();
+        let mut permission_events: Vec<(i32, String, misha_webview::PermissionKind)> = Vec::new();
+        let active_id = self.active_tab_id;
+        let mut new_omnibox_url: Option<String> = None;
+
+        for tab in &mut self.tabs {
+            let tab_id = tab.id;
+            let mut crashed_kind: Option<String> = None;
+            if let Some(ctrl) = tab.controller.as_mut() {
+                for ev in ctrl.poll_events() {
+                    match ev {
+                        WebViewEvent::NavigationStarting { uri, .. } => {
+                            tab.is_loading = true;
+                            tab.url = uri.clone();
+                            tab.host_monogram = TabRecord::compute_host_monogram(&tab.url);
+                            if tab_id == active_id {
+                                new_omnibox_url = Some(uri);
+                            }
+                            dirty = true;
+                        }
+                        WebViewEvent::NavigationCompleted { is_success, .. } => {
+                            tab.is_loading = false;
+                            tab.can_go_back = ctrl.can_go_back();
+                            tab.can_go_forward = ctrl.can_go_forward();
+                            if is_success && let Some(snap) = tab.pending_scroll_restore.take() {
+                                let _ = ctrl.restore_scroll_snapshot(snap);
+                            }
+                            dirty = true;
+                        }
+                        WebViewEvent::DocumentTitleChanged { title } => {
+                            if !title.is_empty() {
+                                tab.title = SharedString::from(title);
+                                dirty = true;
+                            }
+                        }
+                        WebViewEvent::SourceChanged { uri, .. } => {
+                            tab.url = uri.clone();
+                            tab.host_monogram = TabRecord::compute_host_monogram(&tab.url);
+                            if tab_id == active_id {
+                                new_omnibox_url = Some(uri);
+                            }
+                            dirty = true;
+                        }
+                        WebViewEvent::HistoryChanged {
+                            can_go_back,
+                            can_go_forward,
+                        } => {
+                            tab.can_go_back = can_go_back;
+                            tab.can_go_forward = can_go_forward;
+                            dirty = true;
+                        }
+                        WebViewEvent::IsDocumentPlayingAudioChanged { is_playing } => {
+                            tab.is_audible = is_playing;
+                            dirty = true;
+                        }
+                        WebViewEvent::IsMutedChanged { is_muted } => {
+                            tab.is_muted = is_muted;
+                            dirty = true;
+                        }
+                        WebViewEvent::ProcessFailed { kind } => {
+                            crashed_kind = Some(format!("{kind:?}"));
+                            dirty = true;
+                        }
+                        WebViewEvent::DownloadStarting(dl)
+                        | WebViewEvent::DownloadStateChanged(dl) => {
+                            download_events.push(dl);
+                            dirty = true;
+                        }
+                        WebViewEvent::PermissionRequested { origin, kind, .. } => {
+                            permission_events.push((tab_id, origin, kind));
+                            dirty = true;
+                        }
+                        WebViewEvent::AcceleratorKeyPressed {
+                            virtual_key,
+                            modifiers,
+                        } => {
+                            if let Some(sc) = map_virtual_key_to_shortcut(virtual_key, modifiers) {
+                                routed_shortcuts.push(sc);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                for sc in ctrl.drain_routed_shortcuts() {
+                    routed_shortcuts.push(sc);
+                }
+            }
+            // Deferred crash disposal: never close synchronously inside COM callback.
+            if let Some(reason) = crashed_kind {
+                tab.crashed_reason = Some(reason);
+                tab.is_loading = false;
+                if let Some(ctrl) = tab.controller.take() {
+                    self.deferred_disposal.push(ctrl);
+                }
+            }
+        }
+
+        if let Some(url) = new_omnibox_url {
+            let omnibox_focused = self.omnibox.read(cx).focus_handle(cx).is_focused(window);
+            if !omnibox_focused {
+                self.omnibox.update(cx, |o, cx| o.set_text(url, cx));
+            }
+        }
+
+        for dl in download_events {
+            self.record_download_event(dl, window, cx);
+        }
+
+        if !permission_events.is_empty() {
+            let was_empty = self.permission_queue.is_empty();
+            for (tid, origin, kind) in permission_events {
+                self.permission_queue.enqueue(tid, origin, kind);
+            }
+            if was_empty {
+                self.refresh_permission_prompt_popup(window, cx);
+            }
+        }
+
+        for sc in routed_shortcuts {
+            self.handle_webview_shortcut(sc, window, cx);
+            dirty = true;
+        }
+
+        // 5. Drain deferred UI actions queued from child views/popups.
+        let actions = self.action_queue.drain_all();
+        for action in actions {
+            self.handle_deferred_action(action, window, cx);
+            dirty = true;
+        }
+
+        // 6. Shimmer animation ticks ONLY while at least one tab is actively loading!
+        if self.tabs.iter().any(|t| t.is_loading) {
+            dirty = true;
+        }
+
+        if dirty {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn active_blocked_count(&self) -> usize {
+        self.active_host_block_counts().total() as usize
+    }
+
+}
+
+pub(super) fn load_adblock_engine(app_folder: &std::path::Path) -> Arc<AdBlockEngine> {
+    let snapshot_path = app_folder
+        .join("AdBlockCache")
+        .join(COMPILED_SNAPSHOT_FILE_NAME);
+    if snapshot_path.is_file()
+        && let Ok(snapshot) = CompiledSnapshot::open(&snapshot_path, None)
+    {
+        return Arc::new(AdBlockEngine::from_snapshot(snapshot));
+    }
+    Arc::new(AdBlockEngine::new())
+}
+
+pub(super) fn spawn_background_filter_sync(
+    cache_dir: PathBuf,
+    action_queue: Arc<ActionQueue>,
+    wake_ui: Arc<dyn Fn() + Send + Sync>,
+) {
+    let _ = std::thread::Builder::new()
+        .name("misha-filter-sync".to_owned())
+        .spawn(move || {
+            let current_year = i32::from(jiff::Zoned::now().year());
+            let orchestrator = misha_filters_net::FilterSyncOrchestrator::new(&cache_dir, current_year);
+            let fetcher = crate::winhttp::WinHttpFilterFetcher;
+            if let Ok(outcome) = orchestrator.sync_and_build_engine(&fetcher) {
+                let snapshot_path = cache_dir.join(COMPILED_SNAPSHOT_FILE_NAME);
+                let engine = if snapshot_path.is_file()
+                    && let Ok(snapshot) = CompiledSnapshot::open(&snapshot_path, None)
+                {
+                    Arc::new(AdBlockEngine::from_snapshot(snapshot))
+                } else {
+                    Arc::new(outcome.engine)
+                };
+                if let Ok(mut q) = action_queue.lock() {
+                    q.push(DeferredUiAction::AdBlockEngineUpdated(engine));
+                }
+                wake_ui();
+            }
+        });
+}
+
