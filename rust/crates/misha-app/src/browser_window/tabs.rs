@@ -490,6 +490,7 @@ impl BrowserWindow {
         self.next_tab_id += 1;
         self.tabs.push(TabRecord::new_start_tab(id));
         self.activate_tab(id, window, cx);
+        self.focus_omnibox_and_select(window, cx);
     }
 
     pub(super) fn close_tab(&mut self, tab_id: i32, window: &mut Window, cx: &mut Context<Self>) {
