@@ -1006,6 +1006,10 @@ impl BrowserWindow {
         });
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
+                let _ = hosted.handle.update(cx, |_view, win, cx| {
+                    win.refresh();
+                    cx.notify();
+                });
                 let _ = weak.update(cx, |this, cx| {
                     if let Some(prev) = this.zoom_popup.replace(hosted) {
                         close_popup_window(prev.any_handle(), cx);

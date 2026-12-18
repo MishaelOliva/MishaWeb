@@ -131,7 +131,9 @@ where
                 *slot = Some(popup_hwnd.0 as usize);
             }
         }
-        cx.new(|cx| build(window, cx))
+        let entity = cx.new(|cx| build(window, cx));
+        window.refresh();
+        entity
     });
 
     cx.spawn(async move |_| {

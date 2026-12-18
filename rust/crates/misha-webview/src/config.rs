@@ -100,14 +100,22 @@ pub fn build_additional_browser_arguments(
 
     let mut has_external_autoplay_policy = false;
     let mut has_external_hardware_overlays = false;
+    let mut has_external_smooth_scrolling = false;
     let mut has_disk_cache_size = false;
     let mut has_media_cache_size = false;
     let mut has_renderer_limit = false;
 
     let mut enable_features: Vec<String> = Vec::new();
     let mut enable_feature_set: HashSet<String> = HashSet::new();
+    if enable_feature_set.insert("intensivewakeupthrottling".to_owned()) {
+        enable_features.push("IntensiveWakeUpThrottling".to_owned());
+    }
     if !disable_gpu_rasterization {
-        for feature in ["CanvasOopRasterization", "ParallelDownloading"] {
+        for feature in [
+            "CanvasOopRasterization",
+            "ParallelDownloading",
+            "DirectCompositionLetterboxVideoOptimization",
+        ] {
             if enable_feature_set.insert(feature.to_ascii_lowercase()) {
                 enable_features.push(feature.to_owned());
             }
@@ -116,8 +124,12 @@ pub fn build_additional_browser_arguments(
 
     let mut disable_features: Vec<String> = Vec::new();
     let mut disable_feature_set: HashSet<String> = HashSet::new();
+    if memory.is_valid && memory.is_tiny_machine()
+        && disable_feature_set.insert("backforwardcache".to_owned())
+    {
+        disable_features.push("BackForwardCache".to_owned());
+    }
     for feature in [
-        "BackForwardCache",
         "SpareRendererForSitePerProcess",
         "PeriodicBackgroundSync",
     ] {
@@ -144,6 +156,10 @@ pub fn build_additional_browser_arguments(
             || starts_with_ignore_ascii_case(token, "--enable-hardware-overlays=")
         {
             has_external_hardware_overlays = true;
+        } else if token.eq_ignore_ascii_case("--enable-smooth-scrolling")
+            || token.eq_ignore_ascii_case("--disable-smooth-scrolling")
+        {
+            has_external_smooth_scrolling = true;
         } else if starts_with_ignore_ascii_case(token, "--disk-cache-size=") {
             has_disk_cache_size = true;
         } else if starts_with_ignore_ascii_case(token, "--media-cache-size=") {
@@ -174,6 +190,9 @@ pub fn build_additional_browser_arguments(
     }
     args.push(format!("--disable-features={}", disable_features.join(",")));
     args.push("--enable-quic".to_owned());
+    if !has_external_smooth_scrolling {
+        args.push("--enable-smooth-scrolling".to_owned());
+    }
     if !has_external_hardware_overlays {
         args.push("--enable-hardware-overlays=single-fullscreen,single-on-top".to_owned());
     }
@@ -327,9 +346,10 @@ mod tests {
             "--autoplay-policy=no-user-gesture-required \
              --enable-gpu-rasterization \
              --enable-zero-copy \
-             --enable-features=CanvasOopRasterization,ParallelDownloading \
+             --enable-features=IntensiveWakeUpThrottling,CanvasOopRasterization,ParallelDownloading,DirectCompositionLetterboxVideoOptimization \
              --disable-features=BackForwardCache,SpareRendererForSitePerProcess,PeriodicBackgroundSync \
              --enable-quic \
+             --enable-smooth-scrolling \
              --enable-hardware-overlays=single-fullscreen,single-on-top \
              --disk-cache-size=52428800 \
              --media-cache-size=26214400 \
@@ -341,6 +361,10 @@ mod tests {
     fn arguments_mid_machine_8gib() {
         let mem = MemoryTierSnapshot::new(8 * 1024 * 1024 * 1024, true);
         let args = build_additional_browser_arguments(None, false, mem);
+        assert!(!args.contains("BackForwardCache"));
+        assert!(args.contains("IntensiveWakeUpThrottling"));
+        assert!(args.contains("DirectCompositionLetterboxVideoOptimization"));
+        assert!(args.contains("--enable-smooth-scrolling"));
         assert!(args.contains("--disk-cache-size=104857600"));
         assert!(args.contains("--media-cache-size=52428800"));
         assert!(args.contains("--renderer-process-limit=8"));
@@ -350,6 +374,7 @@ mod tests {
     fn arguments_large_machine_over_8gib() {
         let mem = MemoryTierSnapshot::new(16 * 1024 * 1024 * 1024, true);
         let args = build_additional_browser_arguments(None, false, mem);
+        assert!(!args.contains("BackForwardCache"));
         assert!(args.contains("--disk-cache-size=209715200"));
         assert!(args.contains("--media-cache-size=104857600"));
         assert!(!args.contains("--renderer-process-limit="));
@@ -361,18 +386,21 @@ mod tests {
         let extra = "--enable-features=CanvasOopRasterization,Vulkan,ParallelDownloading \
                      --disable-features=BackForwardCache,CustomFeature \
                      --enable-quic \
+                     --disable-smooth-scrolling \
                      --enable-gpu-rasterization \
                      --autoplay-policy=document-user-activation-required \
                      --disk-cache-size=1234 \
                      --custom-flag=1";
         let args = build_additional_browser_arguments(Some(extra), true, mem);
         assert!(!args.contains("--enable-zero-copy"));
+        assert!(!args.contains("--enable-smooth-scrolling"));
+        assert!(args.contains("--disable-smooth-scrolling"));
         // Passed-through GPU rasterization is preserved when disable_gpu_rasterization=true,
         // matching MainForm.WebView.cs:114-118, while automatic GPU flags are omitted.
         assert!(args.contains("--enable-gpu-rasterization"));
-        assert!(
-            args.contains("--enable-features=CanvasOopRasterization,Vulkan,ParallelDownloading")
-        );
+        assert!(args.contains(
+            "--enable-features=IntensiveWakeUpThrottling,CanvasOopRasterization,Vulkan,ParallelDownloading"
+        ));
         assert!(args.contains(
             "--disable-features=BackForwardCache,SpareRendererForSitePerProcess,PeriodicBackgroundSync,CustomFeature"
         ));

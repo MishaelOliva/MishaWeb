@@ -24,6 +24,7 @@ pub(super) struct TabRecord {
     pub(super) scroll_snapshot: Option<ScrollSnapshot>,
     pub(super) pending_scroll_restore: Option<ScrollSnapshot>,
     pub(super) zoom_factor: f64,
+    pub(super) low_memory_hint: bool,
     pub(super) controller: Option<WinWebViewController>,
 }
 
@@ -49,6 +50,7 @@ impl TabRecord {
             scroll_snapshot: None,
             pending_scroll_restore: None,
             zoom_factor: 1.0,
+            low_memory_hint: false,
             controller: None,
         }
     }
@@ -226,10 +228,16 @@ impl BrowserWindow {
             self.multi_view.assign_tab_to_pane(focused, tab_id);
         }
 
-        // Wake sleeping/discarded tab and update last-active timestamp.
+        // Wake sleeping/discarded tab, restore NORMAL memory target, and update last-active timestamp.
         let mut wake_recreate_url: Option<String> = None;
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
             tab.last_active_utc_ns = Some(now_ns);
+            if tab.low_memory_hint {
+                tab.low_memory_hint = false;
+            }
+            if let Some(ctrl) = tab.controller.as_mut() {
+                let _ = ctrl.set_low_memory_usage_target(false);
+            }
             if tab.is_sleeping {
                 tab.is_sleeping = false;
                 tab.consecutive_suspend_failures = 0;
@@ -325,7 +333,13 @@ impl BrowserWindow {
                 requires_bg,
                 tab.consecutive_suspend_failures,
             );
-            let _ = ctrl.set_low_memory_usage_target(low);
+            if is_foreground {
+                tab.low_memory_hint = false;
+                let _ = ctrl.set_low_memory_usage_target(false);
+            } else {
+                tab.low_memory_hint = low;
+                let _ = ctrl.set_low_memory_usage_target(low);
+            }
         }
     }
 
@@ -348,6 +362,38 @@ impl BrowserWindow {
 
         let now_utc_ns = current_utc_ns();
         let visible_ids: Vec<i32> = self.multi_view.visible_tab_ids().to_vec();
+
+        // Proactive background low-memory target: after 60 s inactive, hint LOW once
+        // for any live, non-visible, non-audible, non-pinned, non-sleeping tab.
+        for tab in &mut self.tabs {
+            let is_visible = tab.id == self.active_tab_id || visible_ids.contains(&tab.id);
+            if is_visible {
+                if tab.low_memory_hint {
+                    tab.low_memory_hint = false;
+                    if let Some(ctrl) = tab.controller.as_mut() {
+                        let _ = ctrl.set_low_memory_usage_target(false);
+                    }
+                }
+                continue;
+            }
+            let inactive_secs = tab
+                .last_active_utc_ns
+                .map(|last| (now_utc_ns.saturating_sub(last)) / 1_000_000_000)
+                .unwrap_or(0);
+            if should_apply_proactive_low_memory_hint(
+                is_visible,
+                tab.is_audible,
+                tab.is_pinned,
+                tab.is_sleeping,
+                tab.low_memory_hint,
+                inactive_secs,
+            ) && let Some(ctrl) = tab.controller.as_mut()
+            {
+                let _ = ctrl.set_low_memory_usage_target(true);
+                tab.low_memory_hint = true;
+            }
+        }
+
         let mru_order = self.mru_model.order();
         let has_active_download = self.downloads.iter().any(|d| !d.state.is_terminal());
 
@@ -732,6 +778,44 @@ pub(super) fn upsert_site_zoom(entries: &mut Vec<SiteZoomEntry>, url: &str, fact
     true
 }
 
+/// Returns `true` when it is safe and beneficial to lazily pre-warm 1 standby WebView2 controller.
+#[must_use]
+pub(super) fn should_prewarm_standby_controller(
+    is_private: bool,
+    is_self_test: bool,
+    live_controllers: usize,
+    prewarmed_count: usize,
+    memory_load_percent: u32,
+    memory_valid: bool,
+    elapsed_since_nav_ms: Option<u64>,
+) -> bool {
+    !is_private
+        && !is_self_test
+        && live_controllers >= 1
+        && prewarmed_count == 0
+        && (!memory_valid || memory_load_percent < 80)
+        && elapsed_since_nav_ms.is_some_and(|ms| ms >= 2_000)
+}
+
+/// Returns `true` when an inactive background tab should proactively receive the `LOW`
+/// WebView2 memory target (`>= 60 s` inactive, live, non-visible, non-audible, non-pinned).
+#[must_use]
+pub(super) const fn should_apply_proactive_low_memory_hint(
+    is_visible: bool,
+    is_audible: bool,
+    is_pinned: bool,
+    is_sleeping: bool,
+    low_memory_hint: bool,
+    inactive_secs: i64,
+) -> bool {
+    !is_visible
+        && !is_audible
+        && !is_pinned
+        && !is_sleeping
+        && !low_memory_hint
+        && inactive_secs >= 60
+}
+
 pub(super) fn ordered_tab_ids_for_preset(tab_ids: &[i32], active_tab_id: i32) -> Vec<i32> {
     let mut ordered = Vec::with_capacity(tab_ids.len());
     if tab_ids.contains(&active_tab_id) {
@@ -824,6 +908,97 @@ mod tests {
             upsert_site_zoom(&mut entries, &format!("https://site{i}.example/"), 1.25);
         }
         assert_eq!(entries.len(), MAXIMUM_SITE_ZOOM_ENTRIES);
+    }
+
+    #[test]
+    fn standby_prewarm_and_proactive_low_memory_guards_behave_safely() {
+        // Cold Start Page (0 live controllers) must NEVER pre-warm.
+        assert!(!should_prewarm_standby_controller(
+            false,
+            false,
+            0,
+            0,
+            40,
+            true,
+            Some(5_000)
+        ));
+        // Private mode and self-tests must NEVER pre-warm.
+        assert!(!should_prewarm_standby_controller(
+            true,
+            false,
+            1,
+            0,
+            40,
+            true,
+            Some(5_000)
+        ));
+        assert!(!should_prewarm_standby_controller(
+            false,
+            true,
+            1,
+            0,
+            40,
+            true,
+            Some(5_000)
+        ));
+        // High memory pressure (>= 80%) or already pre-warmed or < 2s since nav -> skip.
+        assert!(!should_prewarm_standby_controller(
+            false,
+            false,
+            1,
+            0,
+            85,
+            true,
+            Some(5_000)
+        ));
+        assert!(!should_prewarm_standby_controller(
+            false,
+            false,
+            1,
+            1,
+            40,
+            true,
+            Some(5_000)
+        ));
+        assert!(!should_prewarm_standby_controller(
+            false,
+            false,
+            1,
+            0,
+            40,
+            true,
+            Some(500)
+        ));
+        // Eligible: >= 1 live controller, 0 prewarmed, < 80% RAM, >= 2s idle after nav.
+        assert!(should_prewarm_standby_controller(
+            false,
+            false,
+            1,
+            0,
+            55,
+            true,
+            Some(2_000)
+        ));
+
+        // Proactive low-memory hint requires >= 60s inactive and no protection flags.
+        assert!(should_apply_proactive_low_memory_hint(
+            false, false, false, false, false, 60
+        ));
+        assert!(!should_apply_proactive_low_memory_hint(
+            false, false, false, false, false, 59
+        ));
+        assert!(!should_apply_proactive_low_memory_hint(
+            true, false, false, false, false, 120
+        ));
+        assert!(!should_apply_proactive_low_memory_hint(
+            false, true, false, false, false, 120
+        ));
+        assert!(!should_apply_proactive_low_memory_hint(
+            false, false, true, false, false, 120
+        ));
+        assert!(!should_apply_proactive_low_memory_hint(
+            false, false, false, false, true, 120
+        ));
     }
 }
 

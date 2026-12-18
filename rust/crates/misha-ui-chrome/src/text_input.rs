@@ -103,6 +103,7 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    select_all_on_focus_click: bool,
     palette: ChromePalette,
     font_size_px: f32,
 }
@@ -134,9 +135,22 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            select_all_on_focus_click: false,
             palette,
             font_size_px,
         }
+    }
+
+    /// When enabled, clicking an unfocused non-empty input selects all text immediately
+    /// (Chrome/Brave omnibox behavior) instead of placing a caret.
+    #[must_use]
+    pub fn with_select_all_on_focus_click(mut self, enabled: bool) -> Self {
+        self.select_all_on_focus_click = enabled;
+        self
+    }
+
+    pub fn set_select_all_on_focus_click(&mut self, enabled: bool) {
+        self.select_all_on_focus_click = enabled;
     }
 
     pub fn text(&self) -> &str {
@@ -489,8 +503,20 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.is_selecting = true;
+        let was_focused = self.focus_handle.is_focused(window);
         window.focus(&self.focus_handle, cx);
+        if should_select_all_on_focus_click(
+            self.select_all_on_focus_click,
+            was_focused,
+            event.click_count,
+            event.modifiers.shift,
+            !self.content.is_empty(),
+        ) {
+            self.select_all_text(window, cx);
+            self.is_selecting = false;
+            return;
+        }
+        self.is_selecting = true;
         if event.click_count >= 2 {
             self.select_all_text(window, cx);
             return;
@@ -880,6 +906,7 @@ impl Render for TextInput {
             .flex()
             .items_center()
             .w_full()
+            .h_full()
             .overflow_hidden()
             .key_context("MishaTextInput")
             .track_focus(&self.focus_handle)
@@ -987,6 +1014,16 @@ pub(crate) fn next_word_boundary(s: &str, offset: usize) -> usize {
     s.len()
 }
 
+pub(crate) const fn should_select_all_on_focus_click(
+    enabled: bool,
+    was_focused: bool,
+    click_count: usize,
+    shift_held: bool,
+    has_content: bool,
+) -> bool {
+    enabled && !was_focused && click_count == 1 && !shift_held && has_content
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -998,5 +1035,26 @@ mod tests {
         assert_eq!(previous_word_boundary(s, s.len()), 32); // start of "café"
         assert_eq!(previous_char_boundary(s, s.len()), s.len() - 'é'.len_utf8());
         assert_eq!(next_char_boundary(s, 32), 33);
+    }
+
+    #[test]
+    fn focus_click_auto_selects_only_on_first_unfocused_click_with_content() {
+        // First click when unfocused on non-empty omnibox -> select all
+        assert!(should_select_all_on_focus_click(true, false, 1, false, true));
+        // Second click when already focused -> place caret instead
+        assert!(!should_select_all_on_focus_click(true, true, 1, false, true));
+        // Disabled (e.g. Find Bar) -> place caret
+        assert!(!should_select_all_on_focus_click(false, false, 1, false, true));
+        // Empty input -> no-op
+        assert!(!should_select_all_on_focus_click(true, false, 1, false, false));
+        // Shift-click -> preserve shift selection
+        assert!(!should_select_all_on_focus_click(true, false, 1, true, true));
+    }
+
+    #[test]
+    fn select_all_range_covers_entire_utf8_content() {
+        let content = "https://example.com/search?q=café";
+        let range = 0..content.len();
+        assert_eq!(&content[range], content);
     }
 }

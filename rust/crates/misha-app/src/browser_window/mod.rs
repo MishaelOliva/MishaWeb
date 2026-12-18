@@ -225,6 +225,7 @@ pub struct BrowserWindow {
     wake_ui: Arc<dyn Fn() + Send + Sync>,
     shimmer_started: Instant,
     last_lifecycle_sweep: Instant,
+    last_nav_completed_at: Option<Instant>,
     search_suggest: Arc<SearchSuggestionService<WinHttpSuggestFetcher, SystemClock>>,
     suggest_query_generation: u64,
     restore_maximized_after_fullscreen: bool,
@@ -273,7 +274,10 @@ impl BrowserWindow {
             Some(ExtensionStore::new(config.app_folder.join("Extensions")))
         };
 
-        let omnibox = cx.new(|cx| TextInput::new("Search or enter web address", palette, 13.0, cx));
+        let omnibox = cx.new(|cx| {
+            TextInput::new("Search or enter web address", palette, 13.0, cx)
+                .with_select_all_on_focus_click(true)
+        });
         let start_search = cx.new(|cx| {
             TextInput::new("Search the web or enter an address", palette, 13.5, cx)
         });
@@ -422,6 +426,7 @@ impl BrowserWindow {
             wake_ui,
             shimmer_started: Instant::now(),
             last_lifecycle_sweep: Instant::now(),
+            last_nav_completed_at: None,
             search_suggest: Arc::new(SearchSuggestionService::new(WinHttpSuggestFetcher)),
             suggest_query_generation: 0,
             restore_maximized_after_fullscreen: config

@@ -213,7 +213,15 @@ pub fn render_toolbar(
                 .border_1()
                 .border_color(palette.border)
                 .overflow_hidden()
-                .child(div().flex_1().min_w(px(0.0)).child(props.omnibox.clone()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h_full()
+                        .child(props.omnibox.clone()),
+                )
                 .when(show_zoom, |el| {
                     el.child(
                         div()

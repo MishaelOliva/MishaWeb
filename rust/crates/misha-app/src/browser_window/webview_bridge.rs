@@ -593,6 +593,39 @@ impl BrowserWindow {
             dirty = true;
         }
 
+        // 0c. Lazily pre-warm 1 standby WebView2 controller 2 s after a web navigation completes
+        // when at least 1 live controller exists, memory load < 80%, and no navigation is active.
+        if self.pending_controllers.is_empty()
+            && self.pending_navigations.is_empty()
+            && !self.tabs.iter().any(|t| t.is_loading)
+        {
+            let is_self_test =
+                self.config.self_test_url.is_some() || self.config.self_test_phase4_url.is_some();
+            let live_count = self.live_webview_controller_count();
+            let prewarmed = self
+                .webview_env
+                .as_ref()
+                .map_or(0, WinWebViewEnvironment::prewarmed_count);
+            let elapsed_ms = self
+                .last_nav_completed_at
+                .map(|t| t.elapsed().as_millis() as u64);
+            let mem = query_system_memory_status();
+            if tabs::should_prewarm_standby_controller(
+                self.config.is_private,
+                is_self_test,
+                live_count,
+                prewarmed,
+                mem.memory_load_percent,
+                mem.is_valid,
+                elapsed_ms,
+            ) {
+                self.last_nav_completed_at = None;
+                if let Some(env) = self.webview_env.as_mut() {
+                    let _ = env.prewarm_controllers(1);
+                }
+            }
+        }
+
         // 1. Auto-hide completed DownloadToast after 5000 ms (pauses while hovered).
         if self.download_toast.is_some() && self.toast_timer.should_hide(Instant::now()) {
             if let Some(p) = self.download_toast.take() {
@@ -783,6 +816,10 @@ impl BrowserWindow {
             if tid == active_id {
                 self.open_or_update_zoom_popup(None, true, window, cx);
             }
+        }
+
+        if !completed_history.is_empty() {
+            self.last_nav_completed_at = Some(Instant::now());
         }
 
         // Record browsing history in non-Private, non-self-test sessions for HTTP/HTTPS URLs.

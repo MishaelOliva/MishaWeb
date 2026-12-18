@@ -53,7 +53,7 @@
         style.textContent = selectors.join(',')
             + '{display:none !important; visibility:hidden !important; min-height:0 !important;}'
             + (isYouTube
-                ? '#cinematics canvas{will-change:transform; transform:translateZ(0);}'
+                ? '#cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }'
                     + 'tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), '
                     + 'tp-yt-paper-dialog:has(yt-enforcement-message-view-model), '
                     + 'tp-yt-paper-dialog:has(#enforcement-message)'

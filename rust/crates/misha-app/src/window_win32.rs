@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetFocus, SetFocus, VK_CONTROL};
 use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, DefSubclassProc, RemoveWindowSubclass,
     SHAppBarMessage, SetWindowSubclass,
@@ -31,8 +31,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetForegroundWindow, GetWindowPlacement, GetWindowRect, HTMAXBUTTON,
     IsIconic, IsZoomed, MINMAXINFO, SPI_GETHIGHCONTRAST, SW_RESTORE,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
-    WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
+    WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_NCDESTROY, WM_NCHITTEST, WM_RBUTTONDOWN,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
 };
 
 const SUBCLASS_ID: usize = 0x4D57_0301;
@@ -169,13 +169,15 @@ pub fn is_window_minimized(hwnd: HWND) -> bool {
 }
 
 pub fn focus_main_window(hwnd: HWND) {
-    // SAFETY: Standard Win32 restore (when minimized) and foreground transfer to owned HWND.
+    // SAFETY: Standard Win32 restore (when minimized), foreground transfer, and explicit
+    // Win32 keyboard focus reclaim from any child WebView2 HWND.
     unsafe {
         if IsIconic(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = BringWindowToTop(hwnd);
         let _ = SetForegroundWindow(hwnd);
+        let _ = SetFocus(Some(hwnd));
     }
 }
 
@@ -321,6 +323,16 @@ unsafe extern "system" fn window_subclass_proc(
                 && pt.y < rect.bottom
             {
                 return LRESULT(HTMAXBUTTON as isize);
+            }
+        }
+    }
+
+    if msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN {
+        // Reclaim Win32 keyboard focus from any child WebView2 HWND when the user clicks
+        // GPUI chrome (omnibox, find bar, tabs, toolbar) so Ctrl+A/C/V/Backspace reach GPUI.
+        unsafe {
+            if GetFocus() != hwnd {
+                let _ = SetFocus(Some(hwnd));
             }
         }
     }

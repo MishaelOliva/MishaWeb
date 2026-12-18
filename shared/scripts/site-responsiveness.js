@@ -164,4 +164,69 @@
             clearHoverTimer();
         }, { passive: true });
     } catch (_) {}
+
+    // 4. YouTube Watch-Page & Scroll Optimizer (runs even if AdBlock is paused)
+    try {
+        const host = (location.hostname || '').toLowerCase();
+        const isYouTube = host === 'youtube.com' || host.endsWith('.youtube.com');
+        if (isYouTube) {
+            const ytStyleId = 'misha-yt-perf-style';
+            const ytBgAttr = 'data-misha-bg-tab';
+
+            const installYouTubePerfStyle = () => {
+                const root = document.head || document.documentElement;
+                if (!root || document.getElementById(ytStyleId)) return;
+                const style = document.createElement('style');
+                style.id = ytStyleId;
+                style.textContent =
+                    '#cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }\n'
+                    + 'ytd-comment-thread-renderer,\n'
+                    + 'ytd-compact-video-renderer,\n'
+                    + 'ytd-rich-item-renderer,\n'
+                    + 'ytd-video-renderer {\n'
+                    + '  content-visibility: auto;\n'
+                    + '  contain-intrinsic-size: auto 96px;\n'
+                    + '}\n'
+                    + '#comments, #related { contain: layout style; }\n'
+                    + `html[${ytBgAttr}="1"] .ytd-ghost-grid-renderer,\n`
+                    + `html[${ytBgAttr}="1"] .ytp-spinner { animation-play-state: paused !important; }\n`;
+                root.appendChild(style);
+            };
+
+            let ytPreconnected = false;
+            const installYouTubePreconnects = () => {
+                if (ytPreconnected) return;
+                const root = document.head || document.documentElement;
+                if (!root) return;
+                ytPreconnected = true;
+                for (const origin of ['https://i.ytimg.com', 'https://yt3.ggpht.com']) {
+                    const link = document.createElement('link');
+                    link.rel = 'preconnect';
+                    link.href = origin;
+                    link.crossOrigin = 'anonymous';
+                    root.appendChild(link);
+                }
+            };
+
+            const syncBgTabAttr = () => {
+                const root = document.documentElement;
+                if (!root) return;
+                if (document.hidden) {
+                    root.setAttribute(ytBgAttr, '1');
+                } else {
+                    root.removeAttribute(ytBgAttr);
+                }
+            };
+
+            const applyYouTubeOptimizations = () => {
+                installYouTubePerfStyle();
+                installYouTubePreconnects();
+                syncBgTabAttr();
+            };
+
+            applyYouTubeOptimizations();
+            document.addEventListener('DOMContentLoaded', applyYouTubeOptimizations, { once: true });
+            document.addEventListener('visibilitychange', syncBgTabAttr, { passive: true });
+        }
+    } catch (_) {}
 })();
