@@ -687,3 +687,148 @@ impl Render for ContextMenuView {
             .children(rows)
     }
 }
+
+/// User actions emitted by the floating Chrome/Brave-style [`ZoomPopupView`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ZoomPopupAction {
+    ZoomOut,
+    ZoomIn,
+    Reset,
+    Close,
+}
+
+/// Compact floating zoom popover bubble (`140%   −   +   Reset`) hosted in a
+/// non-activating `WindowKind::PopUp` above WebView2.
+pub struct ZoomPopupView {
+    palette: ChromePalette,
+    zoom_factor: f64,
+    on_action: Arc<dyn Fn(ZoomPopupAction) + 'static>,
+}
+
+impl ZoomPopupView {
+    pub fn new(
+        palette: ChromePalette,
+        zoom_factor: f64,
+        on_action: Arc<dyn Fn(ZoomPopupAction) + 'static>,
+    ) -> Self {
+        Self {
+            palette,
+            zoom_factor,
+            on_action,
+        }
+    }
+
+    /// Updates the displayed zoom percentage in-place without recreating the popup window.
+    pub fn update_zoom(&mut self, zoom_factor: f64, cx: &mut Context<Self>) {
+        self.zoom_factor = zoom_factor;
+        cx.notify();
+    }
+}
+
+impl Render for ZoomPopupView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = self.palette;
+        let pct = (self.zoom_factor * 100.0).round() as i32;
+        let can_zoom_out = self.zoom_factor > 0.25 + 0.005;
+        let can_zoom_in = self.zoom_factor < 3.0 - 0.005;
+
+        let on_out = Arc::clone(&self.on_action);
+        let on_in = Arc::clone(&self.on_action);
+        let on_reset = Arc::clone(&self.on_action);
+
+        div()
+            .id("zoom-popup-root")
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(14.0))
+            .gap(px(10.0))
+            .rounded(px(12.0))
+            .bg(palette.surface)
+            .border_1()
+            .border_color(palette.border)
+            .child(
+                div()
+                    .min_w(px(46.0))
+                    .text_size(px(13.0))
+                    .text_color(palette.text)
+                    .child(SharedString::from(format!("{pct}%"))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .id("zoom-popup-out")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded(px(6.0))
+                            .text_size(px(15.0))
+                            .text_color(if can_zoom_out {
+                                palette.text
+                            } else {
+                                palette.muted
+                            })
+                            .when(can_zoom_out, |el| {
+                                el.hover(move |s| s.bg(palette.hover)).on_mouse_down(
+                                    MouseButton::Left,
+                                    move |_, _, _| {
+                                        on_out(ZoomPopupAction::ZoomOut);
+                                    },
+                                )
+                            })
+                            .child("−"),
+                    )
+                    .child(
+                        div()
+                            .id("zoom-popup-in")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded(px(6.0))
+                            .text_size(px(15.0))
+                            .text_color(if can_zoom_in {
+                                palette.text
+                            } else {
+                                palette.muted
+                            })
+                            .when(can_zoom_in, |el| {
+                                el.hover(move |s| s.bg(palette.hover)).on_mouse_down(
+                                    MouseButton::Left,
+                                    move |_, _, _| {
+                                        on_in(ZoomPopupAction::ZoomIn);
+                                    },
+                                )
+                            })
+                            .child("+"),
+                    ),
+            )
+            .child(
+                div()
+                    .id("zoom-popup-reset")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px(px(14.0))
+                    .h(px(30.0))
+                    .rounded(px(15.0))
+                    .border_1()
+                    .border_color(palette.accent)
+                    .text_size(px(12.0))
+                    .text_color(palette.accent)
+                    .hover(move |s| s.bg(palette.selection))
+                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                        on_reset(ZoomPopupAction::Reset);
+                    })
+                    .child("Reset"),
+            )
+    }
+}

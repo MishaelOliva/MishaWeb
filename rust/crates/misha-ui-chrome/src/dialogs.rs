@@ -65,6 +65,10 @@ impl SiteInfoPopover {
             on_action,
         }
     }
+    pub fn set_summary(&mut self, summary: SitePermissionSummary, cx: &mut Context<Self>) {
+        self.summary = summary;
+        cx.notify();
+    }
 }
 
 impl Render for SiteInfoPopover {

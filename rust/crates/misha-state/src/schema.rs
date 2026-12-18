@@ -465,6 +465,20 @@ pub struct BrowserState {
     )]
     pub blocked_microphone_hosts: Vec<String>,
     #[serde(
+        rename = "AllowedCameraHosts",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "de_skip_null_vec"
+    )]
+    pub allowed_camera_hosts: Vec<String>,
+    #[serde(
+        rename = "AllowedNotificationHosts",
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "de_skip_null_vec"
+    )]
+    pub allowed_notification_hosts: Vec<String>,
+    #[serde(
         rename = "AdBlockExceptionHosts",
         deserialize_with = "de_skip_null_vec"
     )]
@@ -519,6 +533,8 @@ impl Default for BrowserState {
             audio_input_policy: AudioInputPolicy::AskEveryTime,
             allowed_microphone_hosts: Vec::new(),
             blocked_microphone_hosts: Vec::new(),
+            allowed_camera_hosts: Vec::new(),
+            allowed_notification_hosts: Vec::new(),
             ad_block_exception_hosts: Vec::new(),
             dismissed_suggestion_urls: Vec::new(),
             suggestion_usage: Vec::new(),

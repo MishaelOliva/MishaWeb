@@ -16,11 +16,13 @@ use misha_adblock::{AdBlockEngine, COMPILED_SNAPSHOT_FILE_NAME, CompiledSnapshot
 use misha_extensions::{ExtensionStore, parse_chrome_web_store_extension_id};
 use misha_layout::{MultiViewLayoutEngine, MultiViewPreset, MultiViewState, Rect};
 use misha_policy::{
-    AVAILABLE_SEARCH_PROVIDERS, START_PAGE_URL, format_host_for_display,
+    AVAILABLE_SEARCH_PROVIDERS, MAXIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM_ENTRIES, MINIMUM_SITE_ZOOM,
+    START_PAGE_URL, SitePreferencePolicy, SiteZoomEntry, format_host_for_display,
     resolve_address_with_provider,
 };
 use misha_state::{
-    BrowserState, BrowserStateStore, SavedSessionEntry, SavedSessionTab, SavedWindowPlacement,
+    BrowserState, BrowserStateStore, HistoryEntry, SavedSessionEntry, SavedSessionTab,
+    SavedWindowPlacement,
 };
 use misha_suggest::{
     AddressSuggestion, CommandCandidate, CommandSource, DEFAULT_RESULT_LIMIT, OpenTabCandidate,
@@ -42,8 +44,9 @@ use misha_ui_chrome::{
     SessionManagerView, SiteInfoAction, SiteInfoPopover, SitePermissionSummary, StartPageAction,
     StartPageProps, StartPageStatus, TabStripAction, TabStripItem, TextInput, TextInputEvent,
     TitleBarProps, ToastAutoHideTimer, ToolbarAction, ToolbarProps, VoiceAudioAction,
-    VoiceAudioSettingsView, maximize_button_logical_rect, render_find_bar,
-    render_multiview_overlay_chrome, render_start_page, render_titlebar, render_toolbar,
+    VoiceAudioSettingsView, ZoomPopupAction, ZoomPopupView, maximize_button_logical_rect,
+    render_find_bar, render_multiview_overlay_chrome, render_start_page, render_titlebar,
+    render_toolbar,
 };
 use misha_ui_theme::{
     ChromeMetrics, ChromePalette, ThemeMode, resolve_palette, resolve_palette_with_system,
@@ -93,6 +96,9 @@ actions!(
         OpenBookmarksShortcut,
         DismissOrStopShortcut,
         ToggleFullscreenShortcut,
+        ZoomInShortcut,
+        ZoomOutShortcut,
+        ZoomResetShortcut,
     ]
 );
 
@@ -119,6 +125,11 @@ pub fn register_browser_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-shift-o", OpenBookmarksShortcut, None),
         KeyBinding::new("escape", DismissOrStopShortcut, None),
         KeyBinding::new("f11", ToggleFullscreenShortcut, None),
+        KeyBinding::new("ctrl-=", ZoomInShortcut, None),
+        KeyBinding::new("ctrl-+", ZoomInShortcut, None),
+        KeyBinding::new("ctrl-shift-=", ZoomInShortcut, None),
+        KeyBinding::new("ctrl--", ZoomOutShortcut, None),
+        KeyBinding::new("ctrl-0", ZoomResetShortcut, None),
     ]);
 }
 
@@ -204,6 +215,8 @@ pub struct BrowserWindow {
     session_manager_popup: Option<HostedPopup<SessionManagerView>>,
     voice_audio_popup: Option<HostedPopup<VoiceAudioSettingsView>>,
     permission_popup: Option<HostedPopup<PermissionPromptView>>,
+    zoom_popup: Option<HostedPopup<ZoomPopupView>>,
+    zoom_popup_auto_close_at: Option<Instant>,
     action_queue: Arc<ActionQueue>,
     on_tab_strip_action: Arc<dyn Fn(TabStripAction)>,
     on_toolbar_action: Arc<dyn Fn(ToolbarAction)>,
@@ -399,6 +412,8 @@ impl BrowserWindow {
             session_manager_popup: None,
             voice_audio_popup: None,
             permission_popup: None,
+            zoom_popup: None,
+            zoom_popup_auto_close_at: None,
             action_queue,
             on_tab_strip_action,
             on_toolbar_action,

@@ -142,6 +142,46 @@ impl BrowserWindow {
         .detach();
     }
 
+    pub(super) fn build_site_permission_summary(&self, host: &str) -> SitePermissionSummary {
+        let adblock_paused = !self.state.ad_block_enabled
+            || self
+                .state
+                .ad_block_exception_hosts
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case(host));
+        let mic_allowed = self
+            .state
+            .allowed_microphone_hosts
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(host));
+        let camera_allowed = self
+            .state
+            .allowed_camera_hosts
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(host));
+        let notifications_allowed = self
+            .state
+            .allowed_notification_hosts
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(host));
+        SitePermissionSummary {
+            host: host.to_owned(),
+            adblock_paused,
+            mic_allowed,
+            camera_allowed,
+            notifications_allowed,
+        }
+    }
+
+    pub(super) fn refresh_site_info_popover(&mut self, host: &str, cx: &mut Context<Self>) {
+        let summary = self.build_site_permission_summary(host);
+        if let Some(hosted) = self.site_info_popover.as_ref() {
+            let _ = hosted.handle.update(cx, |view, _win, cx| {
+                view.set_summary(summary, cx);
+            });
+        }
+    }
+
     pub(super) fn open_site_info_popover(
         &mut self,
         x_logical: i32,
@@ -167,25 +207,8 @@ impl BrowserWindow {
             .active_tab()
             .map(|t| format_host_for_display(Some(&t.url), 64))
             .unwrap_or_default();
-        let adblock_paused = !self.state.ad_block_enabled
-            || self
-                .state
-                .ad_block_exception_hosts
-                .iter()
-                .any(|h| h.eq_ignore_ascii_case(&host));
-        let mic_allowed = self
-            .state
-            .allowed_microphone_hosts
-            .iter()
-            .any(|h| h.eq_ignore_ascii_case(&host));
+        let summary = self.build_site_permission_summary(&host);
         let counts = self.active_host_block_counts();
-        let summary = SitePermissionSummary {
-            host,
-            adblock_paused,
-            mic_allowed,
-            camera_allowed: false,
-            notifications_allowed: false,
-        };
         let palette = self.palette;
         let queue = Arc::clone(&self.action_queue);
         let task = open_activating_popup(main_hwnd, desired, scale, cx, move |_, _| {
@@ -915,6 +938,83 @@ impl BrowserWindow {
             || self.session_manager_popup.is_some()
             || self.voice_audio_popup.is_some()
             || self.permission_popup.is_some()
+            || self.zoom_popup.is_some()
+    }
+
+    pub(super) fn close_zoom_popup(&mut self, cx: &mut Context<Self>) {
+        self.zoom_popup_auto_close_at = None;
+        if let Some(p) = self.zoom_popup.take() {
+            close_popup_window(p.any_handle(), cx);
+        }
+    }
+
+    pub(super) fn open_or_update_zoom_popup(
+        &mut self,
+        anchor_x_logical: Option<i32>,
+        auto_dismiss: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let zoom_factor = self.active_tab_zoom_factor();
+        self.zoom_popup_auto_close_at = if auto_dismiss {
+            Some(Instant::now() + Duration::from_millis(2_500))
+        } else {
+            None
+        };
+
+        if let Some(hosted) = self.zoom_popup.as_ref() {
+            let _ = hosted.handle.update(cx, |view, _win, cx| {
+                view.update_zoom(zoom_factor, cx);
+            });
+            return;
+        }
+
+        let Some(main_hwnd) = self.main_hwnd else {
+            return;
+        };
+        let scale = window.scale_factor();
+        let (origin_x, origin_y) = client_origin_screen_px(main_hwnd);
+        let logical_w: f32 = window.bounds().size.width.into();
+        let popup_w = 248.0_f32;
+        let popup_h = 54.0_f32;
+        let anchor_x = anchor_x_logical
+            .map(|x| (x as f32 - popup_w + 20.0).max(8.0))
+            .unwrap_or_else(|| (logical_w - popup_w - 220.0).max(8.0));
+        let top_y = self
+            .metrics
+            .top_chrome_height_px(self.find_bar_visible, window.is_fullscreen())
+            + 4.0;
+        let desired = PhysicalRect::from_origin_size(
+            origin_x + (anchor_x * scale).round() as i32,
+            origin_y + (top_y * scale).round() as i32,
+            (popup_w * scale).round() as i32,
+            (popup_h * scale).round() as i32,
+        );
+
+        let palette = self.palette;
+        let queue = Arc::clone(&self.action_queue);
+        let task = open_non_activating_popup(main_hwnd, desired, scale, cx, move |_, _| {
+            ZoomPopupView::new(
+                palette,
+                zoom_factor,
+                Arc::new(move |act| {
+                    if let Ok(mut q) = queue.lock() {
+                        q.push(DeferredUiAction::Zoom(act));
+                    }
+                }),
+            )
+        });
+        cx.spawn(async move |weak, cx| {
+            if let Ok(hosted) = task.await {
+                let _ = weak.update(cx, |this, cx| {
+                    if let Some(prev) = this.zoom_popup.replace(hosted) {
+                        close_popup_window(prev.any_handle(), cx);
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     pub(super) fn capture_and_store_window_placement(&mut self, window: &Window) {
@@ -975,6 +1075,7 @@ impl BrowserWindow {
 
     pub(super) fn close_all_popups(&mut self, cx: &mut Context<Self>) {
         self.close_suggestion_popup(cx);
+        self.close_zoom_popup(cx);
         if let Some(p) = self.command_palette.take() {
             close_popup_window(p.any_handle(), cx);
         }

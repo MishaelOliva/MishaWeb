@@ -59,7 +59,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, ICoreWebView2, ICoreWebView2_3,
     ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2_13, ICoreWebView2_15, ICoreWebView2_19,
     ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral,
-    ICoreWebView2Environment, ICoreWebView2Frame, ICoreWebView2Profile,
+    ICoreWebView2DownloadOperation, ICoreWebView2Environment, ICoreWebView2Frame,
+    ICoreWebView2Profile,
     ICoreWebView2Profile2, ICoreWebView2Profile7,
 };
 use webview2_com::{
@@ -74,7 +75,7 @@ use webview2_com::{
     NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
     ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
     SourceChangedEventHandler, TrySuspendCompletedHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler,
+    WebResourceRequestedEventHandler, ZoomFactorChangedEventHandler,
 };
 use windows::Win32::Foundation::{E_INVALIDARG, HWND, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -129,6 +130,7 @@ struct SharedControllerState {
     can_go_forward: bool,
     is_muted: bool,
     is_playing_audio: bool,
+    zoom_factor: f64,
     adblock_engine: Option<Arc<AdBlockEngine>>,
     adblock_enabled: bool,
     adblock_control_channel: String,
@@ -141,6 +143,7 @@ struct SharedControllerState {
     chrome_store_channel: ChromeStoreInstallChannel,
     verified_store_installs: VecDeque<String>,
     routed_shortcuts: VecDeque<BrowserShortcut>,
+    active_downloads: HashMap<u64, ICoreWebView2DownloadOperation>,
     default_permission_state: PermissionState,
     on_event_wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -158,6 +161,7 @@ impl SharedControllerState {
             can_go_forward: false,
             is_muted: false,
             is_playing_audio: false,
+            zoom_factor: 1.0,
             adblock_engine: None,
             adblock_enabled: false,
             adblock_control_channel: "__misha_adblock_control_default".to_owned(),
@@ -170,6 +174,7 @@ impl SharedControllerState {
             chrome_store_channel: ChromeStoreInstallChannel::new(profile_mode.is_private()),
             verified_store_installs: VecDeque::new(),
             routed_shortcuts: VecDeque::new(),
+            active_downloads: HashMap::new(),
             default_permission_state: PermissionState::Default,
             on_event_wake: None,
         }
@@ -198,7 +203,7 @@ pub struct WinWebViewController {
     bounds_tracker: CachedBoundsTracker,
     set_bounds_calls: u64,
     notify_position_calls: u64,
-    zoom_factor: f64,
+    zoom_factor_token: Option<i64>,
     script_guard: ScriptGenerationGuard,
     adblock_attached: bool,
     state: Rc<RefCell<SharedControllerState>>,
@@ -222,7 +227,7 @@ impl WinWebViewController {
             .map_err(|err| com_err("ICoreWebView2Controller::CoreWebView2", err))?;
 
         let state = Rc::new(RefCell::new(SharedControllerState::new(profile_mode)));
-        wire_core_events(&controller, &core, &state)?;
+        let zoom_factor_token = wire_core_events(&controller, &core, &state)?;
 
         Ok(Self {
             controller: Some(controller),
@@ -232,7 +237,7 @@ impl WinWebViewController {
             bounds_tracker: CachedBoundsTracker::new(),
             set_bounds_calls: 0,
             notify_position_calls: 0,
-            zoom_factor: 1.0,
+            zoom_factor_token,
             script_guard: ScriptGenerationGuard::new(),
             adblock_attached: false,
             state,
@@ -483,6 +488,19 @@ impl WinWebViewController {
     /// Drains keyboard shortcuts routed from `AcceleratorKeyPressed`.
     pub fn drain_routed_shortcuts(&mut self) -> Vec<BrowserShortcut> {
         self.state.borrow_mut().routed_shortcuts.drain(..).collect()
+    }
+
+    /// Cancels an active WebView2 download operation by `download_id`.
+    /// Returns `Ok(true)` if a matching active operation was found and cancelled.
+    pub fn cancel_download(&mut self, download_id: u64) -> Result<bool, WebViewError> {
+        let op = self.state.borrow_mut().active_downloads.remove(&download_id);
+        if let Some(op) = op {
+            // SAFETY: Valid `ICoreWebView2DownloadOperation` handle on STA thread.
+            unsafe { op.Cancel() }.map_err(|err| com_err("DownloadOperation.Cancel", err))?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     /// Sets the default permission resolution state for `PermissionRequested`.
@@ -1237,12 +1255,12 @@ impl WebViewController for WinWebViewController {
     fn set_zoom_factor(&mut self, factor: f64) -> Result<(), WebViewError> {
         let controller = self.raw_controller()?;
         unsafe { controller.SetZoomFactor(factor) }.map_err(|err| com_err("SetZoomFactor", err))?;
-        self.zoom_factor = factor;
+        self.state.borrow_mut().zoom_factor = factor;
         Ok(())
     }
 
     fn zoom_factor(&self) -> f64 {
-        self.zoom_factor
+        self.state.borrow().zoom_factor
     }
 
     fn set_muted(&mut self, muted: bool) -> Result<(), WebViewError> {
@@ -1363,6 +1381,9 @@ impl WebViewController for WinWebViewController {
         self.state.borrow_mut().tracked_frames.clear();
         self.core = None;
         if let Some(controller) = self.controller.take() {
+            if let Some(token) = self.zoom_factor_token.take() {
+                let _ = unsafe { controller.remove_ZoomFactorChanged(token) };
+            }
             // SAFETY: Closing `ICoreWebView2Controller` outside of `ProcessFailed` callback.
             let _ = unsafe { controller.Close() };
         }
@@ -1443,7 +1464,7 @@ fn wire_core_events(
     controller: &ICoreWebView2Controller,
     core: &ICoreWebView2,
     state: &Rc<RefCell<SharedControllerState>>,
-) -> Result<(), WebViewError> {
+) -> Result<Option<i64>, WebViewError> {
     let mut token = 0i64;
 
     // NavigationStarting
@@ -1761,14 +1782,19 @@ fn wire_core_events(
                 };
                 let mut s = st_dl.borrow_mut();
                 let page_url = s.current_url.clone();
+                let mut cancelled_for_cws = false;
                 if let Some(ext_id) = s
                     .chrome_store_channel
                     .match_chrome_store_download(page_url.as_deref(), Some(uri.as_str()))
                 {
                     let _ = unsafe { args.SetCancel(true) };
                     s.verified_store_installs.push_back(ext_id);
+                    cancelled_for_cws = true;
                 }
                 let id = NEXT_DOWNLOAD_ID.fetch_add(1, Ordering::Relaxed);
+                if !cancelled_for_cws {
+                    s.active_downloads.insert(id, op);
+                }
                 s.push_event(WebViewEvent::DownloadStarting(DownloadEvent {
                         id,
                         uri,
@@ -1885,7 +1911,30 @@ fn wire_core_events(
             .map_err(|err| com_err("add_MoveFocusRequested", err))?;
     }
 
-    Ok(())
+    let mut zoom_token = 0i64;
+    let zoom_factor_token = {
+        let st = Rc::clone(state);
+        let handler = ZoomFactorChangedEventHandler::create(Box::new(move |sender, _args| {
+            if let Some(ctrl) = sender {
+                let mut factor = 1.0_f64;
+                if unsafe { ctrl.ZoomFactor(&mut factor) }.is_ok() && factor.is_finite() {
+                    let mut s = st.borrow_mut();
+                    s.zoom_factor = factor;
+                    s.push_event(WebViewEvent::ZoomFactorChanged {
+                        zoom_factor: factor,
+                    });
+                }
+            }
+            Ok(())
+        }));
+        if unsafe { controller.add_ZoomFactorChanged(&handler, &mut zoom_token) }.is_ok() {
+            Some(zoom_token)
+        } else {
+            None
+        }
+    };
+
+    Ok(zoom_factor_token)
 }
 
 fn current_key_modifiers() -> KeyModifiers {

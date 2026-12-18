@@ -23,6 +23,7 @@ pub(super) struct TabRecord {
     pub(super) consecutive_suspend_failures: u32,
     pub(super) scroll_snapshot: Option<ScrollSnapshot>,
     pub(super) pending_scroll_restore: Option<ScrollSnapshot>,
+    pub(super) zoom_factor: f64,
     pub(super) controller: Option<WinWebViewController>,
 }
 
@@ -47,6 +48,7 @@ impl TabRecord {
             consecutive_suspend_failures: 0,
             scroll_snapshot: None,
             pending_scroll_restore: None,
+            zoom_factor: 1.0,
             controller: None,
         }
     }
@@ -78,6 +80,8 @@ impl TabRecord {
             }
         } else if self.is_sleeping {
             PaneSlotStatus::Sleeping
+        } else if self.is_start_page() && self.controller.is_none() {
+            PaneSlotStatus::StartPage
         } else {
             PaneSlotStatus::Live
         }
@@ -198,6 +202,7 @@ impl BrowserWindow {
 
     pub(super) fn activate_tab(&mut self, tab_id: i32, window: &mut Window, cx: &mut Context<Self>) {
         self.close_suggestion_popup(cx);
+        self.close_zoom_popup(cx);
         if !self.tabs.iter().any(|t| t.id == tab_id) {
             return;
         }
@@ -477,7 +482,129 @@ impl BrowserWindow {
         }
     }
 
+    pub(super) fn active_tab_zoom_factor(&self) -> f64 {
+        self.active_tab()
+            .filter(|t| !t.is_start_page())
+            .map(|t| t.zoom_factor)
+            .unwrap_or(1.0)
+    }
+
+    pub(super) fn persist_zoom_for_url(&mut self, url: &str, factor: f64) {
+        if self.config.is_private
+            || self.config.self_test_url.is_some()
+            || self.config.self_test_phase4_url.is_some()
+        {
+            return;
+        }
+        if upsert_site_zoom(&mut self.state.site_zoom, url, factor) {
+            self.state_revision += 1;
+            if let Some(store) = self.state_store.as_ref() {
+                let _ = store.queue_save(self.state.clone());
+            }
+        }
+    }
+
+    pub(super) fn apply_zoom_for_active_tab(
+        &mut self,
+        new_factor: f64,
+        show_popup: bool,
+        auto_dismiss: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(url) = self
+            .active_tab()
+            .filter(|t| !t.is_start_page())
+            .map(|t| t.url.clone())
+        else {
+            return;
+        };
+
+        let clamped = new_factor.clamp(MINIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM);
+        let factor = if (clamped - 1.0).abs() <= 0.005 {
+            1.0
+        } else {
+            clamped
+        };
+
+        if let Some(tab) = self.active_tab_mut() {
+            tab.zoom_factor = factor;
+            if let Some(ctrl) = tab.controller.as_mut() {
+                let _ = ctrl.set_zoom_factor(factor);
+            }
+        }
+
+        self.persist_zoom_for_url(&url, factor);
+
+        if show_popup {
+            self.open_or_update_zoom_popup(None, auto_dismiss, window, cx);
+        } else if let Some(hosted) = self.zoom_popup.as_ref() {
+            let _ = hosted.handle.update(cx, |view, _win, cx| {
+                view.update_zoom(factor, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn zoom_in_active_tab(
+        &mut self,
+        auto_dismiss: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = next_zoom_in(self.active_tab_zoom_factor());
+        self.apply_zoom_for_active_tab(next, true, auto_dismiss, window, cx);
+    }
+
+    pub(super) fn zoom_out_active_tab(
+        &mut self,
+        auto_dismiss: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = next_zoom_out(self.active_tab_zoom_factor());
+        self.apply_zoom_for_active_tab(next, true, auto_dismiss, window, cx);
+    }
+
+    pub(super) fn reset_zoom_active_tab(
+        &mut self,
+        auto_dismiss: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_zoom_for_active_tab(1.0, true, auto_dismiss, window, cx);
+    }
+
     // --- Multi-View 2.0 operations ---
+
+    /// Ensures at least `target.pane_count()` tabs exist by creating renderer-free Start Page tabs
+    /// as needed without displacing the user's currently active tab.
+    pub(super) fn ensure_tabs_for_preset(&mut self, target: MultiViewPreset) {
+        let needed = target.pane_count();
+        while self.tabs.len() < needed {
+            let id = self.next_tab_id;
+            self.next_tab_id += 1;
+            self.tabs.push(TabRecord::new_start_tab(id));
+            if self.active_tab_id == 0 {
+                self.active_tab_id = id;
+                self.mru_model.observe_activation(id);
+            }
+        }
+    }
+
+    /// Auto-creates any missing Start Page tabs for `target`, keeps `active_tab_id` in Pane 1,
+    /// and applies the Multi-View preset cleanly.
+    pub(super) fn apply_multiview_preset_ensuring_tabs(
+        &mut self,
+        target: MultiViewPreset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_tabs_for_preset(target);
+        let all_ids: Vec<i32> = self.tabs.iter().map(|t| t.id).collect();
+        let ordered = ordered_tab_ids_for_preset(&all_ids, self.active_tab_id);
+        self.apply_multiview_preset(target, &ordered, window, cx);
+    }
 
     pub(crate) fn apply_multiview_preset(
         &mut self,
@@ -539,10 +666,164 @@ impl BrowserWindow {
     }
 }
 
+/// Standard Chrome/Brave zoom step ladder (`25%`..=`300%`).
+pub(super) const ZOOM_STEPS: &[f64] = &[
+    0.25, 0.33, 0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.40, 1.50, 1.75, 2.00, 2.50, 3.00,
+];
+
+/// Returns the next zoom step strictly greater than `current + 0.005`, clamped to `MAXIMUM_SITE_ZOOM`.
+#[must_use]
+pub(super) fn next_zoom_in(current: f64) -> f64 {
+    ZOOM_STEPS
+        .iter()
+        .copied()
+        .find(|&step| step > current + 0.005)
+        .unwrap_or(MAXIMUM_SITE_ZOOM)
+        .clamp(MINIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM)
+}
+
+/// Returns the previous zoom step strictly less than `current - 0.005`, clamped to `MINIMUM_SITE_ZOOM`.
+#[must_use]
+pub(super) fn next_zoom_out(current: f64) -> f64 {
+    ZOOM_STEPS
+        .iter()
+        .rev()
+        .copied()
+        .find(|&step| step < current - 0.005)
+        .unwrap_or(MINIMUM_SITE_ZOOM)
+        .clamp(MINIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM)
+}
+
+/// Upserts or removes (when snapped to `1.0`) a per-host zoom entry in `entries`,
+/// enforcing `MAXIMUM_SITE_ZOOM_ENTRIES`. Returns `true` if `entries` changed.
+pub(super) fn upsert_site_zoom(entries: &mut Vec<SiteZoomEntry>, url: &str, factor: f64) -> bool {
+    let Some(host) = SitePreferencePolicy::get_host(Some(url)) else {
+        return false;
+    };
+    let clamped = factor.clamp(MINIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM);
+    let is_default = (clamped - 1.0).abs() <= 0.005;
+
+    if let Some(pos) = entries
+        .iter()
+        .position(|e| e.host.eq_ignore_ascii_case(&host))
+    {
+        if is_default {
+            entries.remove(pos);
+            return true;
+        }
+        if (entries[pos].zoom_factor - clamped).abs() <= 0.0005 {
+            return false;
+        }
+        entries[pos].zoom_factor = clamped;
+        return true;
+    }
+
+    if is_default {
+        return false;
+    }
+
+    entries.push(SiteZoomEntry {
+        host,
+        zoom_factor: clamped,
+    });
+    while entries.len() > MAXIMUM_SITE_ZOOM_ENTRIES {
+        entries.remove(0);
+    }
+    true
+}
+
+pub(super) fn ordered_tab_ids_for_preset(tab_ids: &[i32], active_tab_id: i32) -> Vec<i32> {
+    let mut ordered = Vec::with_capacity(tab_ids.len());
+    if tab_ids.contains(&active_tab_id) {
+        ordered.push(active_tab_id);
+    }
+    for &id in tab_ids {
+        if id != active_tab_id {
+            ordered.push(id);
+        }
+    }
+    ordered
+}
+
 pub(super) fn current_utc_ns() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos().min(i64::MAX as u128) as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiview_cycle_auto_creates_tabs_and_preserves_active_tab_in_pane_one() {
+        let mut tabs = vec![10];
+        let mut next_id = 11;
+        let active_id = 10;
+        let mut mv = MultiViewState::default();
+        mv.set_single(active_id);
+
+        let cycle = [
+            (MultiViewPreset::Split, 2usize),
+            (MultiViewPreset::Tri, 3usize),
+            (MultiViewPreset::Quad, 4usize),
+            (MultiViewPreset::Single, 1usize),
+        ];
+
+        for (target, expected_panes) in cycle {
+            while tabs.len() < target.pane_count() {
+                tabs.push(next_id);
+                next_id += 1;
+            }
+            let ordered = ordered_tab_ids_for_preset(&tabs, active_id);
+            assert_eq!(ordered[0], active_id);
+            mv.apply_preset(target, &ordered);
+            assert_eq!(mv.preset(), target);
+            assert_eq!(mv.visible_tab_ids().len(), expected_panes);
+            assert_eq!(mv.visible_tab_ids()[0], active_id);
+        }
+    }
+
+    #[test]
+    fn zoom_ladder_steps_cleanly_across_boundaries_and_intermediate_values() {
+        assert!((next_zoom_in(0.25) - 0.33).abs() < 1e-6);
+        assert!((next_zoom_in(1.0) - 1.10).abs() < 1e-6);
+        assert!((next_zoom_in(1.40) - 1.50).abs() < 1e-6);
+        assert!((next_zoom_in(3.0) - 3.0).abs() < 1e-6);
+        // Intermediate value from Ctrl+Wheel (e.g. 1.17 -> 1.25)
+        assert!((next_zoom_in(1.17) - 1.25).abs() < 1e-6);
+
+        assert!((next_zoom_out(3.0) - 2.50).abs() < 1e-6);
+        assert!((next_zoom_out(1.40) - 1.25).abs() < 1e-6);
+        assert!((next_zoom_out(1.0) - 0.90).abs() < 1e-6);
+        assert!((next_zoom_out(0.25) - 0.25).abs() < 1e-6);
+        // Intermediate value from Ctrl+Wheel (e.g. 1.17 -> 1.10)
+        assert!((next_zoom_out(1.17) - 1.10).abs() < 1e-6);
+    }
+
+    #[test]
+    fn site_zoom_upsert_reset_removal_and_cap() {
+        let mut entries: Vec<SiteZoomEntry> = Vec::new();
+        assert!(upsert_site_zoom(&mut entries, "https://example.com/page", 1.40));
+        assert_eq!(entries.len(), 1);
+        assert!((SitePreferencePolicy::get_zoom(&entries, Some("https://example.com/other")) - 1.40).abs() < 1e-6);
+
+        // Updating same host replaces in-place
+        assert!(upsert_site_zoom(&mut entries, "https://EXAMPLE.COM/x", 1.75));
+        assert_eq!(entries.len(), 1);
+        assert!((entries[0].zoom_factor - 1.75).abs() < 1e-6);
+
+        // Resetting to 100% removes entry
+        assert!(upsert_site_zoom(&mut entries, "https://example.com/", 1.0));
+        assert!(entries.is_empty());
+        assert!(!upsert_site_zoom(&mut entries, "https://example.com/", 1.0));
+
+        // Enforces MAXIMUM_SITE_ZOOM_ENTRIES cap
+        for i in 0..(MAXIMUM_SITE_ZOOM_ENTRIES + 5) {
+            upsert_site_zoom(&mut entries, &format!("https://site{i}.example/"), 1.25);
+        }
+        assert_eq!(entries.len(), MAXIMUM_SITE_ZOOM_ENTRIES);
+    }
 }
 

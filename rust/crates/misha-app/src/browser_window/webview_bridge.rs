@@ -256,10 +256,16 @@ impl BrowserWindow {
                                 &exception_hosts,
                                 &[],
                             );
+                            let saved_zoom = SitePreferencePolicy::get_zoom(
+                                &self.state.site_zoom,
+                                Some(&target_url),
+                            );
+                            let _ = ctrl.set_zoom_factor(saved_zoom);
                             let _ = ctrl.update_bounds(content_rect, scale);
                             let _ = ctrl.set_visible(tab_id == self.active_tab_id);
                             let _ = ctrl.navigate(&target_url);
                             if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                                tab.zoom_factor = saved_zoom;
                                 tab.controller = Some(ctrl);
                             } else {
                                 self.deferred_disposal.push(ctrl);
@@ -514,6 +520,15 @@ impl BrowserWindow {
             BrowserShortcut::ToggleFullScreen => {
                 self.toggle_fullscreen_mode(window, cx);
             }
+            BrowserShortcut::ZoomIn => {
+                self.zoom_in_active_tab(true, window, cx);
+            }
+            BrowserShortcut::ZoomOut => {
+                self.zoom_out_active_tab(true, window, cx);
+            }
+            BrowserShortcut::ZoomReset => {
+                self.reset_zoom_active_tab(true, window, cx);
+            }
             BrowserShortcut::DismissOrStop => {
                 if self.find_bar_visible {
                     self.close_find_bar(window, cx);
@@ -623,8 +638,19 @@ impl BrowserWindow {
         let mut routed_shortcuts: Vec<BrowserShortcut> = Vec::new();
         let mut download_events: Vec<DownloadEvent> = Vec::new();
         let mut permission_events: Vec<(i32, String, misha_webview::PermissionKind)> = Vec::new();
+        let mut completed_history: Vec<(String, String)> = Vec::new();
+        let mut updated_titles: Vec<(String, String)> = Vec::new();
+        let mut zoom_changes: Vec<(i32, String, f64)> = Vec::new();
         let active_id = self.active_tab_id;
         let mut new_omnibox_url: Option<String> = None;
+
+        // Auto-dismiss floating Zoom Popup when keyboard/wheel timer expires.
+        if let Some(deadline) = self.zoom_popup_auto_close_at
+            && Instant::now() >= deadline
+        {
+            self.close_zoom_popup(cx);
+            dirty = true;
+        }
 
         for tab in &mut self.tabs {
             let tab_id = tab.id;
@@ -636,6 +662,14 @@ impl BrowserWindow {
                             tab.is_loading = true;
                             tab.url = uri.clone();
                             tab.host_monogram = TabRecord::compute_host_monogram(&tab.url);
+                            let saved_zoom = SitePreferencePolicy::get_zoom(
+                                &self.state.site_zoom,
+                                Some(&uri),
+                            );
+                            tab.zoom_factor = saved_zoom;
+                            if (ctrl.zoom_factor() - saved_zoom).abs() > 0.005 {
+                                let _ = ctrl.set_zoom_factor(saved_zoom);
+                            }
                             if tab_id == active_id {
                                 new_omnibox_url = Some(uri);
                             }
@@ -645,13 +679,22 @@ impl BrowserWindow {
                             tab.is_loading = false;
                             tab.can_go_back = ctrl.can_go_back();
                             tab.can_go_forward = ctrl.can_go_forward();
-                            if is_success && let Some(snap) = tab.pending_scroll_restore.take() {
-                                let _ = ctrl.restore_scroll_snapshot(snap);
+                            if is_success {
+                                if let Some(snap) = tab.pending_scroll_restore.take() {
+                                    let _ = ctrl.restore_scroll_snapshot(snap);
+                                }
+                                if !tab.url.eq_ignore_ascii_case(START_PAGE_URL) {
+                                    completed_history
+                                        .push((tab.title.to_string(), tab.url.clone()));
+                                }
                             }
                             dirty = true;
                         }
                         WebViewEvent::DocumentTitleChanged { title } => {
                             if !title.is_empty() {
+                                if !tab.url.eq_ignore_ascii_case(START_PAGE_URL) {
+                                    updated_titles.push((title.clone(), tab.url.clone()));
+                                }
                                 tab.title = SharedString::from(title);
                                 dirty = true;
                             }
@@ -701,6 +744,16 @@ impl BrowserWindow {
                                 routed_shortcuts.push(sc);
                             }
                         }
+                        WebViewEvent::ZoomFactorChanged { zoom_factor: factor } => {
+                            if let Some(clamped) = is_external_zoom_change(tab.zoom_factor, factor)
+                            {
+                                tab.zoom_factor = clamped;
+                                if !tab.url.eq_ignore_ascii_case(START_PAGE_URL) {
+                                    zoom_changes.push((tab_id, tab.url.clone(), clamped));
+                                }
+                                dirty = true;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -722,6 +775,54 @@ impl BrowserWindow {
             let omnibox_focused = self.omnibox.read(cx).focus_handle(cx).is_focused(window);
             if !omnibox_focused {
                 self.omnibox.update(cx, |o, cx| o.set_text(url, cx));
+            }
+        }
+
+        for (tid, url, factor) in zoom_changes {
+            self.persist_zoom_for_url(&url, factor);
+            if tid == active_id {
+                self.open_or_update_zoom_popup(None, true, window, cx);
+            }
+        }
+
+        // Record browsing history in non-Private, non-self-test sessions for HTTP/HTTPS URLs.
+        if !self.config.is_private
+            && self.config.self_test_url.is_none()
+            && self.config.self_test_phase4_url.is_none()
+            && (!completed_history.is_empty() || !updated_titles.is_empty())
+        {
+            let mut history_changed = false;
+            for (title, url) in completed_history {
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    let now = jiff::Timestamp::now();
+                    if let Some(top) = self.state.history.first_mut()
+                        && top.url.eq_ignore_ascii_case(&url)
+                    {
+                        if !title.is_empty() {
+                            top.title = title;
+                        }
+                        top.visited_utc = now;
+                    } else {
+                        self.state.history.insert(0, HistoryEntry::new(title, url, now));
+                    }
+                    history_changed = true;
+                }
+            }
+            for (title, url) in updated_titles {
+                if (url.starts_with("http://") || url.starts_with("https://"))
+                    && let Some(top) = self.state.history.first_mut()
+                    && top.url.eq_ignore_ascii_case(&url)
+                    && top.title != title
+                {
+                    top.title = title;
+                    history_changed = true;
+                }
+            }
+            if history_changed {
+                self.state_revision += 1;
+                if let Some(store) = self.state_store.as_ref() {
+                    let _ = store.queue_save(self.state.clone());
+                }
             }
         }
 
@@ -767,6 +868,18 @@ impl BrowserWindow {
 
 }
 
+/// Returns `Some(clamped)` when `reported_zoom` differs from `current_zoom` by more than `0.005`,
+/// distinguishing user-initiated `Ctrl+Wheel`/pinch zoom from programmatic `SetZoomFactor` echoes.
+#[must_use]
+pub(super) fn is_external_zoom_change(current_zoom: f64, reported_zoom: f64) -> Option<f64> {
+    let clamped = reported_zoom.clamp(MINIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM);
+    if (clamped - current_zoom).abs() > 0.005 {
+        Some(clamped)
+    } else {
+        None
+    }
+}
+
 pub(super) fn load_adblock_engine(app_folder: &std::path::Path) -> Arc<AdBlockEngine> {
     let snapshot_path = app_folder
         .join("AdBlockCache")
@@ -807,3 +920,22 @@ pub(super) fn spawn_background_filter_sync(
         });
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_zoom_change_suppresses_programmatic_echoes_and_accepts_real_deltas() {
+        // Programmatic SetZoomFactor echoes within 0.005 are ignored.
+        assert_eq!(is_external_zoom_change(1.40, 1.40), None);
+        assert_eq!(is_external_zoom_change(1.40, 1.404), None);
+        assert_eq!(is_external_zoom_change(1.00, 0.996), None);
+
+        // Real user-initiated Ctrl+Wheel / pinch deltas (> 0.005) are accepted and clamped.
+        assert_eq!(is_external_zoom_change(1.00, 1.10), Some(1.10));
+        assert_eq!(is_external_zoom_change(1.40, 1.25), Some(1.25));
+        assert_eq!(is_external_zoom_change(1.00, 5.00), Some(MAXIMUM_SITE_ZOOM));
+        assert_eq!(is_external_zoom_change(1.00, 0.05), Some(MINIMUM_SITE_ZOOM));
+    }
+}

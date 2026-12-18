@@ -141,6 +141,13 @@ impl BrowserWindow {
                 ToolbarAction::ShowSiteInfoMenu { x_px, y_px } => {
                     self.open_site_info_popover(x_px, y_px, window, cx);
                 }
+                ToolbarAction::ToggleZoomPopup { x_px, .. } => {
+                    if self.zoom_popup.is_some() {
+                        self.close_zoom_popup(cx);
+                    } else {
+                        self.open_or_update_zoom_popup(Some(x_px), false, window, cx);
+                    }
+                }
                 ToolbarAction::ShowDownloads { .. } => {
                     self.open_downloads_manager(window, cx);
                 }
@@ -154,8 +161,69 @@ impl BrowserWindow {
                         MultiViewPreset::Tri => MultiViewPreset::Quad,
                         MultiViewPreset::Quad => MultiViewPreset::Single,
                     };
-                    let ids: Vec<i32> = self.tabs.iter().map(|t| t.id).collect();
-                    self.apply_multiview_preset(next, &ids, window, cx);
+                    self.apply_multiview_preset_ensuring_tabs(next, window, cx);
+                }
+                ToolbarAction::ShowMultiViewMenu { x_px, y_px } => {
+                    let current = self.multi_view.preset();
+                    let label_with_check = |preset: MultiViewPreset, text: &str| {
+                        if current == preset {
+                            format!("✓ {text}")
+                        } else {
+                            text.to_owned()
+                        }
+                    };
+                    let items = vec![
+                        ContextMenuItem {
+                            id: "mv:preset:single".to_owned(),
+                            label: label_with_check(MultiViewPreset::Single, "Single (1P)"),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:split".to_owned(),
+                            label: label_with_check(MultiViewPreset::Split, "Split (2P)"),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:tri".to_owned(),
+                            label: label_with_check(MultiViewPreset::Tri, "Tri (3P)"),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:quad".to_owned(),
+                            label: label_with_check(MultiViewPreset::Quad, "Quad (4P)"),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:sep".to_owned(),
+                            label: String::new(),
+                            shortcut: None,
+                            enabled: false,
+                            is_separator: true,
+                        },
+                        ContextMenuItem {
+                            id: "mv:reset-ratios".to_owned(),
+                            label: "Reset Split Ratios".to_owned(),
+                            shortcut: None,
+                            enabled: self.multi_view.is_multi_view_active(),
+                            is_separator: false,
+                        },
+                    ];
+                    self.open_context_menu(
+                        Some("Multi-View Layout".to_owned()),
+                        items,
+                        x_px,
+                        y_px,
+                        window,
+                        cx,
+                    );
                 }
                 ToolbarAction::ShowAppMenu { x_px, y_px } => {
                     let items = vec![
@@ -229,6 +297,69 @@ impl BrowserWindow {
                             enabled: true,
                             is_separator: false,
                         },
+                        ContextMenuItem {
+                            id: "app:sep-zoom".to_owned(),
+                            label: String::new(),
+                            shortcut: None,
+                            enabled: false,
+                            is_separator: true,
+                        },
+                        ContextMenuItem {
+                            id: "app:zoom-in".to_owned(),
+                            label: "Zoom In".to_owned(),
+                            shortcut: Some("Ctrl++".to_owned()),
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "app:zoom-out".to_owned(),
+                            label: "Zoom Out".to_owned(),
+                            shortcut: Some("Ctrl+-".to_owned()),
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "app:zoom-reset".to_owned(),
+                            label: "Reset Zoom (100%)".to_owned(),
+                            shortcut: Some("Ctrl+0".to_owned()),
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "app:sep-mv".to_owned(),
+                            label: String::new(),
+                            shortcut: None,
+                            enabled: false,
+                            is_separator: true,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:split".to_owned(),
+                            label: "Multi-View: Split (2P)".to_owned(),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:tri".to_owned(),
+                            label: "Multi-View: Tri (3P)".to_owned(),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:quad".to_owned(),
+                            label: "Multi-View: Quad (4P)".to_owned(),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "mv:preset:single".to_owned(),
+                            label: "Multi-View: Single (1P)".to_owned(),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
                     ];
                     self.open_context_menu(
                         Some("MishaWeb Phoenix".to_owned()),
@@ -262,6 +393,22 @@ impl BrowserWindow {
                     let tid = self.multi_view.get_tab_id_for_pane(idx);
                     if tid > 0 {
                         self.active_tab_id = tid;
+                        self.mru_model.observe_activation(tid);
+                        let (is_start, url) = self
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == tid)
+                            .map(|t| (t.is_start_page(), t.url.clone()))
+                            .unwrap_or((true, String::new()));
+                        let omnibox_focused =
+                            self.omnibox.read(cx).focus_handle(cx).is_focused(window);
+                        if is_start {
+                            self.omnibox.update(cx, |o, cx| o.set_text("", cx));
+                            self.focus_omnibox_and_select(window, cx);
+                        } else if !omnibox_focused {
+                            self.omnibox.update(cx, |o, cx| o.set_text(url, cx));
+                        }
+                        cx.notify();
                     }
                 }
                 MultiViewAction::ToggleMutePane(tid) => {
@@ -338,6 +485,13 @@ impl BrowserWindow {
                     }
                 }
                 DownloadUiAction::Cancel(id) => {
+                    for tab in &mut self.tabs {
+                        if let Some(ctrl) = tab.controller.as_mut()
+                            && ctrl.cancel_download(id).unwrap_or(false)
+                        {
+                            break;
+                        }
+                    }
                     if let Some(item) = self.downloads.iter_mut().find(|d| d.id == id)
                         && item.state == DownloadState::InProgress
                     {
@@ -364,14 +518,33 @@ impl BrowserWindow {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
-                DownloadUiAction::Retry(_) => {}
+                DownloadUiAction::Retry(id) => {
+                    if let Some(url) = self
+                        .downloads
+                        .iter()
+                        .find(|d| d.id == id)
+                        .map(|d| d.source_url.clone())
+                        .filter(|u| !u.is_empty())
+                    {
+                        self.navigate_active_tab(&url, window, cx);
+                    }
+                }
             },
             DeferredUiAction::Extensions(act) => match act {
                 ExtensionsUiAction::ToggleEnabled { id, enabled } => {
-                    if !self.config.is_private
-                        && let Some(ext) = self.extensions_list.iter_mut().find(|e| e.id == id)
-                    {
-                        ext.enabled = enabled;
+                    if !self.config.is_private {
+                        if let Some(ext) = self.extensions_list.iter_mut().find(|e| e.id == id) {
+                            ext.enabled = enabled;
+                        }
+                        for tab in &mut self.tabs {
+                            if let Some(ctrl) = tab.controller.as_mut() {
+                                let _ = ctrl.set_browser_extension_enabled(&id, enabled);
+                                break;
+                            }
+                        }
+                        if self.extensions_manager.is_some() {
+                            self.open_extensions_manager(window, cx);
+                        }
                     }
                 }
                 ExtensionsUiAction::Remove(id) => {
@@ -404,7 +577,32 @@ impl BrowserWindow {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
-                ExtensionsUiAction::Reload(_) | ExtensionsUiAction::ImportLocalPackage => {}
+                ExtensionsUiAction::Reload(_) => {
+                    if !self.config.is_private {
+                        for tab in &mut self.tabs {
+                            if let Some(ctrl) = tab.controller.as_mut()
+                                && let Ok(installed) = ctrl.list_browser_extensions()
+                            {
+                                self.extensions_list = installed
+                                    .into_iter()
+                                    .map(|e| ExtensionListEntry {
+                                        id: e.id,
+                                        name: e.name,
+                                        version: String::new(),
+                                        source_badge: "WebView2".to_owned(),
+                                        enabled: e.is_enabled,
+                                        permissions_summary: String::new(),
+                                    })
+                                    .collect();
+                                break;
+                            }
+                        }
+                        if self.extensions_manager.is_some() {
+                            self.open_extensions_manager(window, cx);
+                        }
+                    }
+                }
+                ExtensionsUiAction::ImportLocalPackage => {}
             },
             DeferredUiAction::SiteInfo(act) => match act {
                 SiteInfoAction::ToggleAdBlockForHost(host) => {
@@ -446,19 +644,37 @@ impl BrowserWindow {
                             );
                         }
                     }
+                    self.refresh_site_info_popover(&target_host_list[0], cx);
                 }
                 SiteInfoAction::ToggleMicForHost(host) => {
                     toggle_host_in_list(&mut self.state.allowed_microphone_hosts, &host);
+                    self.state_revision += 1;
                     if let Some(store) = self.state_store.as_ref() {
                         let _ = store.queue_save(self.state.clone());
                     }
+                    self.refresh_site_info_popover(&host, cx);
+                }
+                SiteInfoAction::ToggleCameraForHost(host) => {
+                    toggle_host_in_list(&mut self.state.allowed_camera_hosts, &host);
+                    self.state_revision += 1;
+                    if let Some(store) = self.state_store.as_ref() {
+                        let _ = store.queue_save(self.state.clone());
+                    }
+                    self.refresh_site_info_popover(&host, cx);
+                }
+                SiteInfoAction::ToggleNotificationsForHost(host) => {
+                    toggle_host_in_list(&mut self.state.allowed_notification_hosts, &host);
+                    self.state_revision += 1;
+                    if let Some(store) = self.state_store.as_ref() {
+                        let _ = store.queue_save(self.state.clone());
+                    }
+                    self.refresh_site_info_popover(&host, cx);
                 }
                 SiteInfoAction::Close => {
                     if let Some(p) = self.site_info_popover.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
-                _ => {}
             },
             DeferredUiAction::SavedItems(act) => match act {
                 SavedItemsAction::OpenInTab(url) => {
@@ -471,11 +687,23 @@ impl BrowserWindow {
                     if let Some(p) = self.saved_items_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
+                    let prev_id = self.active_tab_id;
                     self.create_new_tab(window, cx);
                     let new_id = self.active_tab_id;
                     self.navigate_active_tab(&url, window, cx);
-                    self.multi_view.add_pane(new_id);
-                    let _ = self.sync_all_pane_bounds(window);
+                    if prev_id > 0 && prev_id != new_id {
+                        if !self.multi_view.is_multi_view_active() {
+                            self.apply_multiview_preset(
+                                MultiViewPreset::Split,
+                                &[prev_id, new_id],
+                                window,
+                                cx,
+                            );
+                        } else {
+                            self.multi_view.add_pane(new_id);
+                            let _ = self.sync_all_pane_bounds(window);
+                        }
+                    }
                 }
                 SavedItemsAction::DeleteBookmark(url) => {
                     self.state
@@ -714,8 +942,18 @@ impl BrowserWindow {
                         }
                     } else if let Some(rest) = id.strip_prefix("tab:split:") {
                         if let Ok(tid) = rest.parse::<i32>() {
-                            self.multi_view.add_pane(tid);
-                            let _ = self.sync_all_pane_bounds(window);
+                            self.ensure_tabs_for_preset(MultiViewPreset::Split);
+                            if !self.multi_view.is_multi_view_active() {
+                                self.active_tab_id = tid;
+                                self.apply_multiview_preset_ensuring_tabs(
+                                    MultiViewPreset::Split,
+                                    window,
+                                    cx,
+                                );
+                            } else {
+                                self.multi_view.add_pane(tid);
+                                let _ = self.sync_all_pane_bounds(window);
+                            }
                         }
                     } else if let Some(rest) = id.strip_prefix("tab:close:") {
                         if let Ok(tid) = rest.parse::<i32>() {
@@ -743,9 +981,47 @@ impl BrowserWindow {
                         self.open_find_bar(window, cx);
                     } else if id == "app:reader" {
                         let _ = self.toggle_reader_mode(cx);
+                    } else if id == "app:zoom-in" {
+                        self.zoom_in_active_tab(true, window, cx);
+                    } else if id == "app:zoom-out" {
+                        self.zoom_out_active_tab(true, window, cx);
+                    } else if id == "app:zoom-reset" {
+                        self.reset_zoom_active_tab(true, window, cx);
+                    } else if id == "mv:preset:single" {
+                        self.apply_multiview_preset_ensuring_tabs(
+                            MultiViewPreset::Single,
+                            window,
+                            cx,
+                        );
+                    } else if id == "mv:preset:split" {
+                        self.apply_multiview_preset_ensuring_tabs(
+                            MultiViewPreset::Split,
+                            window,
+                            cx,
+                        );
+                    } else if id == "mv:preset:tri" {
+                        self.apply_multiview_preset_ensuring_tabs(
+                            MultiViewPreset::Tri,
+                            window,
+                            cx,
+                        );
+                    } else if id == "mv:preset:quad" {
+                        self.apply_multiview_preset_ensuring_tabs(
+                            MultiViewPreset::Quad,
+                            window,
+                            cx,
+                        );
+                    } else if id == "mv:reset-ratios" {
+                        self.reset_multiview_ratios(window, cx);
                     }
                 }
             }
+            DeferredUiAction::Zoom(act) => match act {
+                ZoomPopupAction::ZoomIn => self.zoom_in_active_tab(false, window, cx),
+                ZoomPopupAction::ZoomOut => self.zoom_out_active_tab(false, window, cx),
+                ZoomPopupAction::Reset => self.reset_zoom_active_tab(false, window, cx),
+                ZoomPopupAction::Close => self.close_zoom_popup(cx),
+            },
             DeferredUiAction::AdBlockEngineUpdated(engine) => {
                 self.adblock_engine = engine;
                 let adblock_enabled = self.state.ad_block_enabled;

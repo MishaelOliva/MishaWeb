@@ -232,12 +232,13 @@ pub fn render_titlebar(
             });
 
         tab_div = if is_pinned {
-            tab_div.w(px(PINNED_TAB_PX)).justify_center()
+            tab_div.w(px(PINNED_TAB_PX)).flex_shrink_0().justify_center()
         } else {
             tab_div
-                .min_w(px(metrics.normal_tab_min_px))
+                .min_w(px(36.0))
                 .max_w(px(metrics.normal_tab_max_px))
                 .flex_1()
+                .overflow_hidden()
         };
 
         // Favicon or monogram badge (with loading shimmer highlight when active)
@@ -288,6 +289,7 @@ pub fn render_titlebar(
             tab_div = tab_div.child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_size(px(12.0))
@@ -370,6 +372,7 @@ pub fn render_titlebar(
         .h(px(TITLEBAR_PX))
         .bg(palette.chrome)
         .pl(px(8.0))
+        .overflow_hidden()
         // Brand bunny icon + optional Private badge (non-interactive drag target)
         .child(
             div()
@@ -399,13 +402,14 @@ pub fn render_titlebar(
                     )
                 }),
         )
-        // Horizontal tab strip + "+" button with a 4 px non-interactive drag strip above tabs.
-        // Shrinks gracefully so the trailing drag spacer never collapses below 64 px.
+        // Horizontal tab strip with a 4 px non-interactive drag strip above tabs.
+        // Hugs its tabs when few are open and shrinks gracefully so the trailing
+        // drag spacer never collapses below 32 px.
         .child(
             div()
                 .flex()
                 .flex_col()
-                .flex_1()
+                .flex_shrink(1.0)
                 .min_w(px(0.0))
                 .h_full()
                 .overflow_hidden()
@@ -425,42 +429,35 @@ pub fn render_titlebar(
                         .min_w(px(0.0))
                         .gap(px(3.0))
                         .overflow_hidden()
-                        .children(tab_elements)
-                        .child(
-                            div()
-                                .id("tab-new-btn")
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .w(px(26.0))
-                                .h(px(24.0))
-                                .ml(px(2.0))
-                                .rounded(px(6.0))
-                                .text_size(px(15.0))
-                                .text_color(palette.secondary_text)
-                                .hover(move |s| s.bg(palette.hover).text_color(palette.text))
-                                .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                                    on_new_tab(TabStripAction::NewTab);
-                                })
-                                .child("+"),
-                        )
-                        // Flexible drag area filling empty space when few tabs are open
-                        .child(
-                            div()
-                                .id("titlebar-tabstrip-drag-fill")
-                                .flex_1()
-                                .h_full()
-                                .window_control_area(WindowControlArea::Drag),
-                        ),
+                        .children(tab_elements),
                 ),
         )
-        // Guaranteed frameless titlebar drag spacer (supports drag + double-click maximize)
+        // New Tab ("+") button pinned outside the tab strip so it never vanishes on overflow
+        .child(
+            div()
+                .id("tab-new-btn")
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .w(px(26.0))
+                .h(px(24.0))
+                .ml(px(4.0))
+                .rounded(px(6.0))
+                .text_size(px(15.0))
+                .text_color(palette.secondary_text)
+                .hover(move |s| s.bg(palette.hover).text_color(palette.text))
+                .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                    on_new_tab(TabStripAction::NewTab);
+                })
+                .child("+"),
+        )
+        // Flexible frameless titlebar drag spacer (fills empty space, clamps at 32 px floor)
         .child(
             div()
                 .id("titlebar-drag-spacer")
-                .flex_shrink_0()
-                .min_w(px(64.0))
+                .flex_1()
+                .min_w(px(32.0))
                 .h_full()
                 .window_control_area(WindowControlArea::Drag),
         )

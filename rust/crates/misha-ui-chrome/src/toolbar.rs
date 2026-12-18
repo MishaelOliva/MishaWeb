@@ -21,9 +21,11 @@ pub enum ToolbarAction {
     Home,
     ToggleReaderMode,
     ShowSiteInfoMenu { x_px: i32, y_px: i32 },
+    ToggleZoomPopup { x_px: i32, y_px: i32 },
     ShowDownloads { x_px: i32, y_px: i32 },
     ShowExtensions,
     CycleMultiView,
+    ShowMultiViewMenu { x_px: i32, y_px: i32 },
     ShowAppMenu { x_px: i32, y_px: i32 },
     FindPrevious,
     FindNext,
@@ -42,6 +44,9 @@ pub struct ToolbarProps<'a> {
     pub adblock_enabled: bool,
     pub multi_view_preset: MultiViewPreset,
     pub is_compact: bool,
+    pub zoom_factor: f64,
+    pub zoom_popup_open: bool,
+    pub is_start_page: bool,
 }
 
 /// Props for rendering the collapsible 38 px Find-in-Page bar.
@@ -71,6 +76,7 @@ pub fn render_toolbar(
             .flex()
             .items_center()
             .justify_center()
+            .flex_shrink_0()
             .w(px(30.0))
             .h(px(30.0))
             .rounded(px(7.0))
@@ -102,9 +108,11 @@ pub fn render_toolbar(
     let on_home = Arc::clone(&on_action);
     let on_reader = Arc::clone(&on_action);
     let on_site_info = Arc::clone(&on_action);
+    let on_zoom = Arc::clone(&on_action);
     let on_downloads = Arc::clone(&on_action);
     let on_extensions = Arc::clone(&on_action);
     let on_multi = Arc::clone(&on_action);
+    let on_multi_menu = Arc::clone(&on_action);
     let on_menu = Arc::clone(&on_action);
 
     let shield_text = if !props.adblock_enabled {
@@ -126,6 +134,7 @@ pub fn render_toolbar(
         .bg(palette.toolbar)
         .border_b_1()
         .border_color(palette.surface_raised)
+        .overflow_hidden()
         // Back & Forward (right-click opens CDP history menu)
         .child(nav_btn(
             "tb-back",
@@ -148,6 +157,7 @@ pub fn render_toolbar(
                 .flex()
                 .items_center()
                 .justify_center()
+                .flex_shrink_0()
                 .w(px(30.0))
                 .h(px(30.0))
                 .rounded(px(7.0))
@@ -167,6 +177,7 @@ pub fn render_toolbar(
                     .flex()
                     .items_center()
                     .justify_center()
+                    .flex_shrink_0()
                     .w(px(30.0))
                     .h(px(30.0))
                     .rounded(px(7.0))
@@ -179,13 +190,21 @@ pub fn render_toolbar(
                     .child("⌂"),
             )
         })
-        // Omnibox pill container
-        .child(
+        // Omnibox pill container (with inline zoom indicator when page is zoomed or popup open)
+        .child({
+            let show_zoom = !props.is_start_page
+                && ((props.zoom_factor - 1.0).abs() > 0.005 || props.zoom_popup_open);
+            let zoom_glyph = if props.zoom_factor >= 1.0 {
+                "🔍+"
+            } else {
+                "🔍−"
+            };
             div()
                 .id("tb-omnibox")
                 .flex()
                 .items_center()
                 .flex_1()
+                .min_w(px(if props.is_compact { 0.0 } else { 120.0 }))
                 .h(px(32.0))
                 .px(px(12.0))
                 .gap(px(8.0))
@@ -193,8 +212,43 @@ pub fn render_toolbar(
                 .bg(palette.field)
                 .border_1()
                 .border_color(palette.border)
-                .child(props.omnibox.clone()),
-        )
+                .overflow_hidden()
+                .child(div().flex_1().min_w(px(0.0)).child(props.omnibox.clone()))
+                .when(show_zoom, |el| {
+                    el.child(
+                        div()
+                            .id("tb-zoom")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .h(px(24.0))
+                            .px(px(6.0))
+                            .rounded(px(6.0))
+                            .bg(if props.zoom_popup_open {
+                                palette.selection
+                            } else {
+                                palette.field
+                            })
+                            .text_size(px(11.5))
+                            .text_color(if props.zoom_popup_open {
+                                palette.accent
+                            } else {
+                                palette.secondary_text
+                            })
+                            .hover(move |s| s.bg(palette.hover).text_color(palette.text))
+                            .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                                let x: f32 = event.position.x.into();
+                                let y: f32 = event.position.y.into();
+                                on_zoom(ToolbarAction::ToggleZoomPopup {
+                                    x_px: x.round() as i32,
+                                    y_px: y.round() as i32,
+                                });
+                            })
+                            .child(zoom_glyph),
+                    )
+                })
+        })
         // Reader Mode (F9) button
         .child(
             div()
@@ -202,6 +256,7 @@ pub fn render_toolbar(
                 .flex()
                 .items_center()
                 .justify_center()
+                .flex_shrink_0()
                 .px(px(8.0))
                 .h(px(28.0))
                 .rounded(px(7.0))
@@ -229,6 +284,7 @@ pub fn render_toolbar(
                 .flex()
                 .items_center()
                 .justify_center()
+                .flex_shrink_0()
                 .gap(px(4.0))
                 .px(px(8.0))
                 .h(px(28.0))
@@ -260,6 +316,7 @@ pub fn render_toolbar(
                     .flex()
                     .items_center()
                     .justify_center()
+                    .flex_shrink_0()
                     .w(px(28.0))
                     .h(px(28.0))
                     .rounded(px(7.0))
@@ -283,6 +340,7 @@ pub fn render_toolbar(
                     .flex()
                     .items_center()
                     .justify_center()
+                    .flex_shrink_0()
                     .w(px(28.0))
                     .h(px(28.0))
                     .rounded(px(7.0))
@@ -306,6 +364,7 @@ pub fn render_toolbar(
                     .flex()
                     .items_center()
                     .justify_center()
+                    .flex_shrink_0()
                     .px(px(8.0))
                     .h(px(28.0))
                     .rounded(px(7.0))
@@ -324,6 +383,14 @@ pub fn render_toolbar(
                     .on_mouse_down(MouseButton::Left, move |_, _, _| {
                         on_multi(ToolbarAction::CycleMultiView);
                     })
+                    .on_mouse_down(MouseButton::Right, move |event, _, _| {
+                        let x: f32 = event.position.x.into();
+                        let y: f32 = event.position.y.into();
+                        on_multi_menu(ToolbarAction::ShowMultiViewMenu {
+                            x_px: x.round() as i32,
+                            y_px: y.round() as i32,
+                        });
+                    })
                     .child(SharedString::from(mv_label)),
             )
         })
@@ -334,6 +401,7 @@ pub fn render_toolbar(
                 .flex()
                 .items_center()
                 .justify_center()
+                .flex_shrink_0()
                 .w(px(30.0))
                 .h(px(30.0))
                 .rounded(px(7.0))

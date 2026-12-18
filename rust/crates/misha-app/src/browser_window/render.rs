@@ -100,6 +100,9 @@ impl Render for BrowserWindow {
                     adblock_enabled: self.state.ad_block_enabled,
                     multi_view_preset: self.multi_view.preset(),
                     is_compact,
+                    zoom_factor: self.active_tab_zoom_factor(),
+                    zoom_popup_open: self.zoom_popup.is_some(),
+                    is_start_page,
                 },
                 Arc::clone(&self.on_toolbar_action),
             );
@@ -307,6 +310,15 @@ impl Render for BrowserWindow {
             }))
             .on_action(cx.listener(|this, _: &ToggleFullscreenShortcut, win, cx| {
                 this.toggle_fullscreen_mode(win, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomInShortcut, win, cx| {
+                this.zoom_in_active_tab(true, win, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomOutShortcut, win, cx| {
+                this.zoom_out_active_tab(true, win, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ZoomResetShortcut, win, cx| {
+                this.reset_zoom_active_tab(true, win, cx);
             }))
             .when_some(chrome_top, |el, (titlebar, toolbar)| {
                 el.child(titlebar).child(toolbar)

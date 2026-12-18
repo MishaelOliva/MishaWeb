@@ -9,6 +9,7 @@ use misha_ui_chrome::{
     ContextMenuAction, DownloadUiAction, ExtensionsUiAction, MruTabSwitcherAction,
     MultiViewAction, PermissionPromptDecision, SavedItemsAction, SessionManagerAction,
     SiteInfoAction, StartPageAction, TabStripAction, ToolbarAction, VoiceAudioAction,
+    ZoomPopupAction,
 };
 
 /// - `50 ms` only while actively navigating/loading, downloading, dragging, or showing MRU/toast.
@@ -177,6 +178,7 @@ pub(super) enum DeferredUiAction {
     DismissCommandPalette,
     MruAction(MruTabSwitcherAction),
     ContextMenu(ContextMenuAction),
+    Zoom(ZoomPopupAction),
     AdBlockEngineUpdated(Arc<AdBlockEngine>),
     LiveSuggestionsReady {
         generation: u64,

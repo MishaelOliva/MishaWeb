@@ -32,6 +32,7 @@ pub enum DropZoneRegion {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaneSlotStatus {
     Live,
+    StartPage,
     Sleeping,
     Crashed { reason: String },
 }
@@ -285,6 +286,63 @@ pub fn render_splitter_handle(
         .into_any_element()
 }
 
+/// Renders a clean placeholder card for a Start Page tab assigned to a Multi-View pane.
+/// Clicking anywhere on the card focuses the pane so the user can immediately type a URL.
+pub fn render_start_page_pane_card(
+    pane_index: usize,
+    tab_id: i32,
+    is_focused: bool,
+    bounds_logical: (f32, f32, f32, f32),
+    palette: ChromePalette,
+    on_action: Arc<dyn Fn(MultiViewAction) + 'static>,
+) -> AnyElement {
+    let (x, y, w, h) = bounds_logical;
+    div()
+        .id(("mv-start-card", tab_id as usize))
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w))
+        .h(px(h))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(palette.window)
+        .on_mouse_down(MouseButton::Left, move |_, _, _| {
+            on_action(MultiViewAction::FocusPane(pane_index));
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.0))
+                .px(px(22.0))
+                .py(px(18.0))
+                .rounded(px(14.0))
+                .bg(palette.surface)
+                .border_1()
+                .border_color(if is_focused {
+                    palette.accent
+                } else {
+                    palette.border
+                })
+                .child(
+                    div()
+                        .text_size(px(14.0))
+                        .text_color(palette.text)
+                        .child("New Tab"),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(palette.secondary_text)
+                        .child("Click pane & enter URL in address bar"),
+                ),
+        )
+        .into_any_element()
+}
+
 /// Renders a compact Liquid Glass [`SleepingPaneCard`] inside a sleeping pane slot.
 pub fn render_sleeping_pane_card(
     tab_id: i32,
@@ -462,6 +520,16 @@ pub fn render_multiview_overlay_chrome(
                 physical_rect_to_logical_local(content_rect, host_origin_px, scale_factor);
             match &pane.status {
                 PaneSlotStatus::Live => {}
+                PaneSlotStatus::StartPage => {
+                    elements.push(render_start_page_pane_card(
+                        pane.pane_index,
+                        pane.tab_id,
+                        pane.is_focused,
+                        logical,
+                        palette,
+                        Arc::clone(&on_action),
+                    ));
+                }
                 PaneSlotStatus::Sleeping => {
                     elements.push(render_sleeping_pane_card(
                         pane.tab_id,

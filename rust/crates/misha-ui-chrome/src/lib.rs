@@ -36,7 +36,7 @@ pub use multiview::{
 pub use popups::{
     AddressSuggestionPopupAction, AddressSuggestionPopupView, CommandPaletteAction,
     CommandPaletteView, ContextMenuAction, ContextMenuItem, ContextMenuKind, ContextMenuView,
-    MruTabSwitcherAction, MruTabSwitcherView,
+    MruTabSwitcherAction, MruTabSwitcherView, ZoomPopupAction, ZoomPopupView,
 };
 pub use start_page::{
     BackdropLease, QuickLinkTile, StartPageAction, StartPageProps, StartPageStatus, StartPageView,
