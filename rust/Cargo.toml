@@ -25,7 +25,7 @@ regex-automata = "0.4"
 memmap2 = "0.9"
 rustc-hash = "2"
 base64 = "0.23"
-jiff = { version = "0.2", features = ["serde"] }
+jiff = { version = "1.1", features = ["serde"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha1 = { version = "0.11", features = ["oid"] }
 sha2 = { version = "0.11", features = ["oid"] }
