@@ -195,7 +195,7 @@ pub fn render_titlebar(
             .id(("tab-item", tab_id as usize))
             .flex()
             .items_center()
-            .h(px(TITLEBAR_PX - 5.0))
+            .h_full()
             .px(px(if is_pinned { 8.0 } else { 10.0 }))
             .gap(px(6.0))
             .rounded_t(px(8.0))
@@ -402,35 +402,19 @@ pub fn render_titlebar(
                     )
                 }),
         )
-        // Horizontal tab strip with a 4 px non-interactive drag strip above tabs.
+        // Horizontal tab strip flush with the top edge so throwing the cursor to y=0 hits tabs.
         // Hugs its tabs when few are open and shrinks gracefully so the trailing
         // drag spacer never collapses below 32 px.
         .child(
             div()
                 .flex()
-                .flex_col()
+                .items_end()
                 .flex_shrink(1.0)
                 .min_w(px(0.0))
                 .h_full()
+                .gap(px(3.0))
                 .overflow_hidden()
-                .child(
-                    div()
-                        .id("titlebar-top-drag-strip")
-                        .w_full()
-                        .h(px(4.0))
-                        .flex_shrink_0()
-                        .window_control_area(WindowControlArea::Drag),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(px(3.0))
-                        .overflow_hidden()
-                        .children(tab_elements),
-                ),
+                .children(tab_elements),
         )
         // New Tab ("+") button pinned outside the tab strip so it never vanishes on overflow
         .child(
