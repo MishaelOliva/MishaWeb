@@ -8,8 +8,8 @@ pub use com_helpers::{
     ComStaGuard, HiddenHostWindow, pump_for, pump_messages_once, pump_until_ready,
 };
 pub use controller::{
-    HostResourceAccessKind, PendingScrollSnapshot, PendingTrySuspend, ScrollSnapshot,
-    WinWebViewController,
+    HostResourceAccessKind, PendingExtensionList, PendingNavigationHistory, PendingScrollSnapshot,
+    PendingTrySuspend, ScrollSnapshot, WinWebViewController,
 };
 pub use environment::{
     PendingWebViewController, PendingWebViewEnvironment, WinWebViewEnvironment,

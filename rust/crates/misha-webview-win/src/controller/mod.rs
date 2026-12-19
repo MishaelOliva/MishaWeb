@@ -58,7 +58,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, ICoreWebView2, ICoreWebView2_3,
     ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2_13, ICoreWebView2_15, ICoreWebView2_19,
-    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral,
+    ICoreWebView2Controller, ICoreWebView2Controller2,
     ICoreWebView2DownloadOperation, ICoreWebView2Environment, ICoreWebView2Frame,
     ICoreWebView2Profile,
     ICoreWebView2Profile2, ICoreWebView2Profile7,
@@ -86,7 +86,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 mod events;
 mod extensions;
 
-use events::{attach_youtube_runtime_with_deferral, map_web_resource_context, wire_core_events};
+use events::{attach_youtube_runtime, map_web_resource_context, wire_core_events};
 
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR};
 
@@ -122,6 +122,30 @@ pub struct PendingTrySuspend {
 impl PendingTrySuspend {
     /// Polls whether the `TrySuspend` completion handler has delivered a result.
     pub fn try_complete(&mut self) -> Option<Result<bool, WebViewError>> {
+        self.slot.borrow_mut().take()
+    }
+}
+
+/// Pending non-blocking `Page.getNavigationHistory` CDP call.
+pub struct PendingNavigationHistory {
+    slot: Rc<RefCell<Option<Result<NavigationHistory, WebViewError>>>>,
+}
+
+impl PendingNavigationHistory {
+    /// Polls whether `Page.getNavigationHistory` has delivered a parsed result.
+    pub fn try_complete(&mut self) -> Option<Result<NavigationHistory, WebViewError>> {
+        self.slot.borrow_mut().take()
+    }
+}
+
+/// Pending non-blocking `GetBrowserExtensions` call.
+pub struct PendingExtensionList {
+    slot: AsyncSlot<Vec<InstalledExtensionInfo>>,
+}
+
+impl PendingExtensionList {
+    /// Polls whether `GetBrowserExtensions` has delivered a result.
+    pub fn try_complete(&mut self) -> Option<Result<Vec<InstalledExtensionInfo>, WebViewError>> {
         self.slot.borrow_mut().take()
     }
 }
@@ -165,10 +189,10 @@ struct SharedControllerState {
     adblock_enabled: bool,
     adblock_control_channel: String,
     adblock_exception_hosts: Vec<String>,
+    script_guard: ScriptGenerationGuard,
     youtube_runtime_attached: bool,
     youtube_runtime_script_id: Option<String>,
     youtube_runtime_generation: u64,
-    youtube_runtime_pending_deferrals: Vec<ICoreWebView2Deferral>,
     adblock_stats: HostBlockStatsTracker,
     chrome_store_channel: ChromeStoreInstallChannel,
     verified_store_installs: VecDeque<String>,
@@ -196,10 +220,10 @@ impl SharedControllerState {
             adblock_enabled: false,
             adblock_control_channel: "__misha_adblock_control_default".to_owned(),
             adblock_exception_hosts: Vec::new(),
+            script_guard: ScriptGenerationGuard::new(),
             youtube_runtime_attached: false,
             youtube_runtime_script_id: None,
             youtube_runtime_generation: 0,
-            youtube_runtime_pending_deferrals: Vec::new(),
             adblock_stats: HostBlockStatsTracker::new(),
             chrome_store_channel: ChromeStoreInstallChannel::new(profile_mode.is_private()),
             verified_store_installs: VecDeque::new(),
@@ -234,7 +258,6 @@ pub struct WinWebViewController {
     set_bounds_calls: u64,
     notify_position_calls: u64,
     zoom_factor_token: Option<i64>,
-    script_guard: ScriptGenerationGuard,
     adblock_attached: bool,
     state: Rc<RefCell<SharedControllerState>>,
 }
@@ -268,7 +291,6 @@ impl WinWebViewController {
             set_bounds_calls: 0,
             notify_position_calls: 0,
             zoom_factor_token,
-            script_guard: ScriptGenerationGuard::new(),
             adblock_attached: false,
             state,
         })
@@ -634,70 +656,37 @@ impl WinWebViewController {
                 return Ok(());
             }
 
-            // Deterministic first-load YouTube runtime gate:
-            // `ICoreWebView2NavigationStartingEventArgs` does not expose `GetDeferral()` in
-            // WebView2 COM, whereas `ICoreWebView2WebResourceRequestedEventArgs` does. For
-            // main-frame `DOCUMENT` requests to YouTube where `AdBlockYouTubeRuntime` is not
-            // yet confirmed registered, hold a deferral until `AddScriptToExecuteOnDocumentCreated`
-            // completes so the script is guaranteed active before the document commits.
+            // Non-blocking YouTube runtime fallback:
+            // `NavigationStarting` normally initiates `AddScriptToExecuteOnDocumentCreated`.
+            // If a main-frame `DOCUMENT` request reaches YouTube before registration started,
+            // initiate it here without calling `args.GetDeferral()` (holding a `DOCUMENT`
+            // deferral deadlocks `AddScriptToExecuteOnDocumentCreated` completion in WebView2).
             if ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
-                let gate_action = {
+                let fallback_attach = {
                     let mut st = state_cb.borrow_mut();
                     if should_attach_youtube_runtime(
                         &uri,
                         st.adblock_enabled,
                         &st.adblock_exception_hosts,
-                    ) {
-                        if st.youtube_runtime_script_id.is_some() {
-                            None
-                        } else if st.youtube_runtime_attached {
-                            Some((false, String::new(), st.youtube_runtime_generation))
-                        } else {
-                            st.youtube_runtime_attached = true;
-                            st.youtube_runtime_generation =
-                                st.youtube_runtime_generation.wrapping_add(1);
-                            Some((
-                                true,
-                                st.adblock_control_channel.clone(),
-                                st.youtube_runtime_generation,
-                            ))
-                        }
+                    ) && !st.youtube_runtime_attached
+                        && st.youtube_runtime_script_id.is_none()
+                    {
+                        st.youtube_runtime_attached = true;
+                        st.youtube_runtime_generation =
+                            st.youtube_runtime_generation.wrapping_add(1);
+                        Some((
+                            st.adblock_control_channel.clone(),
+                            st.youtube_runtime_generation,
+                        ))
                     } else {
                         None
                     }
                 };
 
-                if let Some((needs_register, control_channel, attach_gen)) = gate_action
-                    && let Ok(deferral) = unsafe { args.GetDeferral() }
+                if let Some((control_channel, attach_gen)) = fallback_attach
+                    && let Some(core) = sender
                 {
-                    if !needs_register {
-                        // `NavigationStarting` already initiated registration; attach our
-                        // deferral so its completion callback releases the document response.
-                        let already_done = {
-                            let mut st = state_cb.borrow_mut();
-                            if st.youtube_runtime_script_id.is_some()
-                                || !st.youtube_runtime_attached
-                            {
-                                true
-                            } else {
-                                st.youtube_runtime_pending_deferrals.push(deferral.clone());
-                                false
-                            }
-                        };
-                        if already_done {
-                            let _ = unsafe { deferral.Complete() };
-                        }
-                    } else if let Some(core) = sender {
-                        attach_youtube_runtime_with_deferral(
-                            &core,
-                            &state_cb,
-                            &control_channel,
-                            attach_gen,
-                            Some(deferral),
-                        );
-                    } else {
-                        let _ = unsafe { deferral.Complete() };
-                    }
+                    attach_youtube_runtime(&core, &state_cb, &control_channel, attach_gen);
                 }
             }
             Ok(())
@@ -717,7 +706,9 @@ impl WinWebViewController {
         self.state.borrow().adblock_stats.clone()
     }
 
-    /// Applies generation-guarded document-start scripts from `misha_webview`.
+    /// Applies generation-guarded document-start scripts synchronously (for standalone tests
+    /// and non-GPUI hosts). GPUI UI callers MUST use [`Self::begin_sync_document_start_scripts`]
+    /// to avoid re-entrant `pump_until_ready` message pumping.
     pub fn sync_document_start_scripts(
         &mut self,
         target_url: Option<&str>,
@@ -727,13 +718,9 @@ impl WinWebViewController {
         adblock_exception_hosts: &[String],
         user_scripts: &[(&str, &str)],
     ) -> Result<usize, WebViewError> {
-        let (generation, stale_ids) = self.script_guard.advance();
-        for old_id in stale_ids {
-            let _ = self.remove_script_to_execute_on_document_created(&old_id);
-        }
-        // Clear any dynamically attached YouTube runtime script registered in `NavigationStarting`.
-        let (dynamic_yt_id, stale_deferrals) = {
+        let (generation, stale_ids, dynamic_yt_id) = {
             let mut s = self.state.borrow_mut();
+            let (generation, stale_ids) = s.script_guard.advance();
             s.adblock_enabled = adblock_enabled;
             s.adblock_control_channel = adblock_control_channel
                 .filter(|ch| !ch.trim().is_empty())
@@ -742,13 +729,10 @@ impl WinWebViewController {
             s.adblock_exception_hosts = adblock_exception_hosts.to_vec();
             s.youtube_runtime_attached = false;
             s.youtube_runtime_generation = s.youtube_runtime_generation.wrapping_add(1);
-            (
-                s.youtube_runtime_script_id.take(),
-                std::mem::take(&mut s.youtube_runtime_pending_deferrals),
-            )
+            (generation, stale_ids, s.youtube_runtime_script_id.take())
         };
-        for def in stale_deferrals {
-            let _ = unsafe { def.Complete() };
+        for old_id in stale_ids {
+            let _ = self.remove_script_to_execute_on_document_created(&old_id);
         }
         if let Some(old_yt_id) = dynamic_yt_id {
             let _ = self.remove_script_to_execute_on_document_created(&old_yt_id);
@@ -771,12 +755,13 @@ impl WinWebViewController {
         for entry in entries {
             let is_yt_runtime = entry.kind == DocumentScriptKind::AdBlockYouTubeRuntime;
             let script_id = self.add_script_to_execute_on_document_created(&entry.source)?;
-            match self.script_guard.commit_script_id(
+            let commit_outcome = self.state.borrow_mut().script_guard.commit_script_id(
                 entry.kind,
                 entry.key,
                 entry.generation,
                 script_id.clone(),
-            ) {
+            );
+            match commit_outcome {
                 Ok(Some(replaced)) => {
                     let _ = self.remove_script_to_execute_on_document_created(&replaced);
                     if is_yt_runtime {
@@ -800,6 +785,132 @@ impl WinWebViewController {
             }
         }
         Ok(registered)
+    }
+
+    /// Starts non-blocking generation-guarded document-start script synchronization without
+    /// calling `pump_until_ready` (safe inside GPUI `App` borrows).
+    ///
+    /// Stale scripts are removed immediately, and each new script is submitted via async
+    /// `AddScriptToExecuteOnDocumentCreated` so stale completions clean themselves up.
+    pub fn begin_sync_document_start_scripts(
+        &mut self,
+        target_url: Option<&str>,
+        reduce_website_motion: bool,
+        adblock_enabled: bool,
+        adblock_control_channel: Option<&str>,
+        adblock_exception_hosts: &[String],
+        user_scripts: &[(&str, &str)],
+    ) -> Result<(), WebViewError> {
+        let core = self.raw_core()?.clone();
+        let (generation, stale_ids, dynamic_yt_id, yt_gen) = {
+            let mut s = self.state.borrow_mut();
+            let (generation, stale_ids) = s.script_guard.advance();
+            s.adblock_enabled = adblock_enabled;
+            s.adblock_control_channel = adblock_control_channel
+                .filter(|ch| !ch.trim().is_empty())
+                .unwrap_or("__misha_adblock_control_default")
+                .to_owned();
+            s.adblock_exception_hosts = adblock_exception_hosts.to_vec();
+            s.youtube_runtime_attached = false;
+            s.youtube_runtime_generation = s.youtube_runtime_generation.wrapping_add(1);
+            let yt_gen = s.youtube_runtime_generation;
+            (
+                generation,
+                stale_ids,
+                s.youtube_runtime_script_id.take(),
+                yt_gen,
+            )
+        };
+        for old_id in stale_ids {
+            let _ = self.remove_script_to_execute_on_document_created(&old_id);
+        }
+        if let Some(old_yt_id) = dynamic_yt_id {
+            let _ = self.remove_script_to_execute_on_document_created(&old_yt_id);
+        }
+
+        let channel = self.chrome_store_channel();
+        let entries = build_document_start_scripts(&DocumentStartScriptOptions {
+            generation,
+            is_private: self.profile_mode.is_private(),
+            target_url,
+            reduce_website_motion,
+            adblock_enabled,
+            adblock_control_channel,
+            adblock_exception_hosts,
+            chrome_store_channel: Some(&channel),
+            user_scripts,
+        });
+
+        for entry in entries {
+            let is_yt_runtime = entry.kind == DocumentScriptKind::AdBlockYouTubeRuntime;
+            if is_yt_runtime {
+                let mut s = self.state.borrow_mut();
+                if s.youtube_runtime_generation == yt_gen {
+                    s.youtube_runtime_attached = true;
+                }
+            }
+            let h_script = HSTRING::from(entry.source);
+            let st_cb = Rc::clone(&self.state);
+            let core_cb = core.clone();
+            let kind = entry.kind;
+            let key = entry.key;
+            let entry_gen = entry.generation;
+            let completed = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+                move |hr, id| {
+                    let remove_ids = {
+                        let mut remove_ids = Vec::new();
+                        let mut s = st_cb.borrow_mut();
+                        if hr.is_ok() {
+                            match s.script_guard.commit_script_id(
+                                kind,
+                                key.clone(),
+                                entry_gen,
+                                id.clone(),
+                            ) {
+                                Ok(replaced) => {
+                                    if let Some(old_id) = replaced {
+                                        remove_ids.push(old_id);
+                                    }
+                                    if is_yt_runtime {
+                                        if s.youtube_runtime_attached
+                                            && s.youtube_runtime_generation == yt_gen
+                                        {
+                                            s.youtube_runtime_script_id = Some(id);
+                                        } else {
+                                            let _ = s.script_guard.remove(
+                                                DocumentScriptKind::AdBlockYouTubeRuntime,
+                                                None,
+                                            );
+                                            remove_ids.push(id);
+                                        }
+                                    }
+                                }
+                                Err(stale) => remove_ids.push(stale),
+                            }
+                        } else if is_yt_runtime && s.youtube_runtime_generation == yt_gen {
+                            s.youtube_runtime_attached = false;
+                        }
+                        remove_ids
+                    };
+                    for old_id in remove_ids {
+                        let h_id = HSTRING::from(old_id);
+                        let _ = unsafe { core_cb.RemoveScriptToExecuteOnDocumentCreated(&h_id) };
+                    }
+                    Ok(())
+                },
+            ));
+            // SAFETY: Async registration on live `ICoreWebView2` outside any `RefCell` borrow.
+            if unsafe { core.AddScriptToExecuteOnDocumentCreated(PCWSTR(h_script.as_ptr()), &completed) }
+                .is_err()
+                && is_yt_runtime
+            {
+                let mut s = self.state.borrow_mut();
+                if s.youtube_runtime_generation == yt_gen {
+                    s.youtube_runtime_attached = false;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Sets WebView2 memory usage target (`LOW` for background tabs, `NORMAL` for foreground).
@@ -841,6 +952,45 @@ impl WinWebViewController {
     ) -> Result<NavigationHistory, WebViewError> {
         let json = self.call_devtools_protocol_method("Page.getNavigationHistory", "{}")?;
         NavigationHistory::from_cdp_json(&json, allow_file_scheme)
+    }
+
+    /// Starts a non-blocking CDP `Page.getNavigationHistory` call without pumping messages.
+    pub fn begin_get_navigation_history(
+        &mut self,
+        allow_file_scheme: bool,
+    ) -> Result<PendingNavigationHistory, WebViewError> {
+        let core = self.raw_core()?.clone();
+        let method_w = HSTRING::from("Page.getNavigationHistory");
+        let params_w = HSTRING::from("{}");
+        let slot: Rc<RefCell<Option<Result<NavigationHistory, WebViewError>>>> =
+            Rc::new(RefCell::new(None));
+        let slot_cb = Rc::clone(&slot);
+        let state_cb = Rc::clone(&self.state);
+        let handler =
+            CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, result| {
+                let outcome = hr
+                    .map_err(|e| WebViewError::DevToolsProtocolFailed {
+                        method: "Page.getNavigationHistory".to_owned(),
+                        message: e.to_string(),
+                    })
+                    .and_then(|()| NavigationHistory::from_cdp_json(&result, allow_file_scheme));
+                *slot_cb.borrow_mut() = Some(outcome);
+                state_cb.borrow().notify_wake();
+                Ok(())
+            }));
+        // SAFETY: Async CDP call on live `ICoreWebView2` outside any `RefCell` borrow.
+        unsafe {
+            core.CallDevToolsProtocolMethod(
+                PCWSTR(method_w.as_ptr()),
+                PCWSTR(params_w.as_ptr()),
+                &handler,
+            )
+        }
+        .map_err(|err| WebViewError::DevToolsProtocolFailed {
+            method: "Page.getNavigationHistory".to_owned(),
+            message: err.to_string(),
+        })?;
+        Ok(PendingNavigationHistory { slot })
     }
 
     /// Captures the current page scroll coordinates (`window.scrollX`, `window.scrollY`).

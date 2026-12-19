@@ -234,13 +234,44 @@ impl WinWebViewEnvironment {
         Ok(created)
     }
 
+    /// Takes a pre-warmed standard controller if available, reparents it to `parent_hwnd`,
+    /// and returns it immediately (zero controller creation latency).
+    pub fn try_take_prewarmed_controller(
+        &mut self,
+        parent_hwnd: HWND,
+    ) -> Result<Option<WinWebViewController>, WebViewError> {
+        let Some(mut pooled) = self.prewarm_pool.pop_front() else {
+            return Ok(None);
+        };
+        pooled.reparent(parent_hwnd)?;
+        Ok(Some(pooled))
+    }
+
+    /// Stores a hidden standby controller inside the pre-warm pool.
+    pub fn store_prewarmed_controller(&mut self, mut controller: WinWebViewController) {
+        let _ = controller.set_visible(false);
+        self.prewarm_pool.push_back(controller);
+    }
+
+    /// Begins creating a hidden standby standard controller on the internal hidden host window
+    /// without calling `pump_until_ready` (safe inside GPUI callbacks).
+    pub fn begin_prewarm_standard_controller(
+        &self,
+    ) -> Result<PendingWebViewController, WebViewError> {
+        let host_hwnd = self
+            .default_host
+            .as_ref()
+            .ok_or(WebViewError::Disposed)?
+            .hwnd();
+        self.begin_create_win_controller_for_hwnd(host_hwnd, WebViewProfileMode::Standard)
+    }
+
     /// Takes a pre-warmed standard controller if available, otherwise creates a new one.
     pub fn acquire_standard_controller(
         &mut self,
         parent_hwnd: HWND,
     ) -> Result<WinWebViewController, WebViewError> {
-        if let Some(mut pooled) = self.prewarm_pool.pop_front() {
-            pooled.reparent(parent_hwnd)?;
+        if let Some(pooled) = self.try_take_prewarmed_controller(parent_hwnd)? {
             return Ok(pooled);
         }
         self.create_win_controller_for_hwnd(parent_hwnd, WebViewProfileMode::Standard)

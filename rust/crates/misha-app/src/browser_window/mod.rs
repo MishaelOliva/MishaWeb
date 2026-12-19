@@ -58,8 +58,9 @@ use misha_webview::{
     WebViewProfileMode, map_virtual_key_to_shortcut,
 };
 use misha_webview_win::{
-    PendingScrollSnapshot, PendingTrySuspend, PendingWebViewController, PendingWebViewEnvironment,
-    ScrollSnapshot, WinWebViewController, WinWebViewEnvironment,
+    PendingExtensionList, PendingNavigationHistory, PendingScrollSnapshot, PendingTrySuspend,
+    PendingWebViewController, PendingWebViewEnvironment, ScrollSnapshot, WinWebViewController,
+    WinWebViewEnvironment,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -188,6 +189,9 @@ pub struct BrowserWindow {
     pending_extension_diff: Option<CapabilityDiffPrompt>,
     webview_env: Option<WinWebViewEnvironment>,
     pending_webview_env: Option<PendingWebViewEnvironment>,
+    pending_prewarm_controller: Option<PendingWebViewController>,
+    pending_history_menu: Option<(PendingNavigationHistory, i32, i32)>,
+    pending_extension_list: Option<PendingExtensionList>,
     pending_controllers: Vec<(i32, String, PendingWebViewController)>,
     pending_navigations: Vec<(i32, String)>,
     tabs: Vec<TabRecord>,
@@ -385,6 +389,9 @@ impl BrowserWindow {
             pending_extension_diff: None,
             webview_env: None,
             pending_webview_env: None,
+            pending_prewarm_controller: None,
+            pending_history_menu: None,
+            pending_extension_list: None,
             pending_controllers: Vec::new(),
             pending_navigations: Vec::new(),
             tabs: vec![first_tab],

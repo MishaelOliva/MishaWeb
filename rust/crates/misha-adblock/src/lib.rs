@@ -572,4 +572,41 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn snapshot_persists_regex_cache_across_evaluations() {
+        let rules = [(r"/^https:\/\/re\.example\.com\/ad-[0-9]+\.js$/", FilterSourceCategory::Ad)];
+        let rule_set = CompiledRuleSet::from_tagged_lines(rules);
+        let owned = AdBlockEngine::from_rule_set(rule_set);
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "misha_adblock_regex_cache_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let fp = 0x51A0_0002_u64;
+        owned.save_snapshot_to_dir(&temp_dir, fp).expect("save snapshot");
+
+        let snapshot = CompiledSnapshot::open(&temp_dir.join(COMPILED_SNAPSHOT_FILE_NAME), Some(fp))
+            .expect("open snapshot");
+        assert_eq!(snapshot.regex_cache_initialized_count(), 0);
+        let snap_arc = Arc::new(snapshot);
+        let mapped = AdBlockEngine::from_snapshot_arc(Arc::clone(&snap_arc));
+
+        assert!(mapped.should_block(
+            "https://re.example.com/ad-42.js",
+            Some("https://news.example/"),
+            AdBlockResourceType::Script
+        ));
+        assert_eq!(snap_arc.regex_cache_initialized_count(), 1);
+
+        assert!(!mapped.should_block(
+            "https://re.example.com/main.js",
+            Some("https://news.example/"),
+            AdBlockResourceType::Script
+        ));
+        assert_eq!(snap_arc.regex_cache_initialized_count(), 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
 }

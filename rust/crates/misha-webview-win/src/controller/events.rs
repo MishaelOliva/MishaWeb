@@ -2,27 +2,27 @@
 
 use super::*;
 
-/// Registers `AdBlockYouTubeRuntime` on `core`, preserving `youtube_runtime_generation`
-/// stale-completion cleanup and guaranteeing that any held `ICoreWebView2Deferral`s
-/// (both `deferral` and any queued `youtube_runtime_pending_deferrals`) are always completed
-/// on both `Ok` and `Err` paths so a navigation can never hang.
-pub(super) fn attach_youtube_runtime_with_deferral(
+/// Registers `AdBlockYouTubeRuntime` on `core` asynchronously without blocking WebView2's
+/// `WebResourceRequested` pipeline with a deferral (holding a `DOCUMENT` deferral prevents
+/// `AddScriptToExecuteOnDocumentCreated`'s completion callback from firing in WebView2).
+///
+/// Preserves `youtube_runtime_generation` stale-completion cleanup so late completions after
+/// leaving YouTube or re-syncing scripts are immediately removed.
+pub(super) fn attach_youtube_runtime(
     core: &ICoreWebView2,
     state: &Rc<RefCell<SharedControllerState>>,
     control_channel: &str,
     attach_gen: u64,
-    deferral: Option<ICoreWebView2Deferral>,
 ) {
     let script_source = adblock_youtube_runtime(control_channel);
     let h_script = HSTRING::from(script_source);
     let st_done = Rc::clone(state);
     let core_done = core.clone();
-    let def_for_cb = deferral.clone();
     let completed = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
         move |hr, id_pwstr| {
-            let (stale, pending_deferrals) = {
+            let stale = {
                 let mut s = st_done.borrow_mut();
-                let stale = if hr.is_ok() {
+                if hr.is_ok() {
                     let id = id_pwstr.to_string();
                     if s.youtube_runtime_attached && s.youtube_runtime_generation == attach_gen {
                         s.youtube_runtime_script_id.replace(id)
@@ -34,17 +34,9 @@ pub(super) fn attach_youtube_runtime_with_deferral(
                         s.youtube_runtime_attached = false;
                     }
                     None
-                };
-                let pending = std::mem::take(&mut s.youtube_runtime_pending_deferrals);
-                (stale, pending)
+                }
             };
 
-            if let Some(def) = def_for_cb.as_ref() {
-                let _ = unsafe { def.Complete() };
-            }
-            for def in pending_deferrals {
-                let _ = unsafe { def.Complete() };
-            }
             if let Some(stale_id) = stale {
                 let h_id = HSTRING::from(stale_id);
                 let _ = unsafe { core_done.RemoveScriptToExecuteOnDocumentCreated(&h_id) };
@@ -55,18 +47,9 @@ pub(super) fn attach_youtube_runtime_with_deferral(
 
     // SAFETY: Invoking `AddScriptToExecuteOnDocumentCreated` on STA thread outside any `RefCell` borrow.
     if unsafe { core.AddScriptToExecuteOnDocumentCreated(&h_script, &completed) }.is_err() {
-        let pending_deferrals = {
-            let mut s = state.borrow_mut();
-            if s.youtube_runtime_generation == attach_gen {
-                s.youtube_runtime_attached = false;
-            }
-            std::mem::take(&mut s.youtube_runtime_pending_deferrals)
-        };
-        if let Some(def) = deferral {
-            let _ = unsafe { def.Complete() };
-        }
-        for def in pending_deferrals {
-            let _ = unsafe { def.Complete() };
+        let mut s = state.borrow_mut();
+        if s.youtube_runtime_generation == attach_gen {
+            s.youtube_runtime_attached = false;
         }
     }
 }
@@ -95,9 +78,9 @@ pub(super) fn wire_core_events(
                 let _ = unsafe { args.IsRedirected(&mut redirected) };
 
                 // Synchronously track YouTube host boundary transitions before document creation
-                // so in-page links (e.g., Google Search -> YouTube) get `AdBlockYouTubeRuntime`
-                // on the very first YouTube document load without redundant COM churn.
-                let (transition, control_channel, detach_id, attach_gen, stale_deferrals) = {
+                // so in-page links (e.g., Google Search -> YouTube) initiate `AdBlockYouTubeRuntime`
+                // registration immediately without redundant COM churn or deadlocking deferrals.
+                let (transition, control_channel, detach_id, attach_gen) = {
                     let mut s = st.borrow_mut();
                     s.current_url = Some(uri.clone());
                     let transition = compute_youtube_runtime_transition(
@@ -108,7 +91,6 @@ pub(super) fn wire_core_events(
                     );
                     let mut detach_id = None;
                     let mut attach_gen = 0u64;
-                    let mut stale_deferrals = Vec::new();
                     match transition {
                         YouTubeRuntimeTransition::Attach => {
                             s.youtube_runtime_attached = true;
@@ -121,8 +103,9 @@ pub(super) fn wire_core_events(
                             s.youtube_runtime_generation =
                                 s.youtube_runtime_generation.wrapping_add(1);
                             detach_id = s.youtube_runtime_script_id.take();
-                            stale_deferrals =
-                                std::mem::take(&mut s.youtube_runtime_pending_deferrals);
+                            let _ = s
+                                .script_guard
+                                .remove(DocumentScriptKind::AdBlockYouTubeRuntime, None);
                         }
                         YouTubeRuntimeTransition::NoChange => {}
                     }
@@ -132,23 +115,13 @@ pub(super) fn wire_core_events(
                         is_user_initiated: user_init.as_bool(),
                         is_redirected: redirected.as_bool(),
                     });
-                    (transition, ch, detach_id, attach_gen, stale_deferrals)
+                    (transition, ch, detach_id, attach_gen)
                 };
-
-                for def in stale_deferrals {
-                    let _ = unsafe { def.Complete() };
-                }
 
                 if let Some(core) = sender {
                     match transition {
                         YouTubeRuntimeTransition::Attach => {
-                            attach_youtube_runtime_with_deferral(
-                                &core,
-                                &st,
-                                &control_channel,
-                                attach_gen,
-                                None,
-                            );
+                            attach_youtube_runtime(&core, &st, &control_channel, attach_gen);
                         }
                         YouTubeRuntimeTransition::Detach => {
                             if let Some(old_id) = detach_id {

@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use memmap2::Mmap;
 
 use crate::fallback::BUILT_IN_FALLBACK_RULES;
-use crate::matcher::{CompiledRuleSet, MappedRuleSet};
+use crate::matcher::{CompiledRuleSet, MappedRuleSet, RegexCache};
 use crate::model::{ArchivedCompiledRuleSetData, CompiledRuleSetData};
 use crate::types::{AdBlockError, FilterSourceCategory};
 
@@ -124,11 +124,13 @@ where
     if hash == 0 { 1 } else { hash }
 }
 
-/// Memory-mapped `compiled-rules-v2.rkyv` snapshot providing zero-copy `rkyv::access` views.
+/// Memory-mapped `compiled-rules-v2.rkyv` snapshot providing zero-copy `rkyv::access` views
+/// with a persistent lazy [`RegexCache`] shared across all evaluations.
 #[derive(Debug)]
 pub struct CompiledSnapshot {
     mmap: Mmap,
     fingerprint: u64,
+    regex_cache: RegexCache,
 }
 
 impl CompiledSnapshot {
@@ -179,18 +181,28 @@ impl CompiledSnapshot {
         }
 
         // Validate archived bytecheck bounds once up front.
-        rkyv::access::<ArchivedCompiledRuleSetData, rkyv::rancor::Error>(
+        let archived = rkyv::access::<ArchivedCompiledRuleSetData, rkyv::rancor::Error>(
             &mmap[SNAPSHOT_HEADER_BYTES..],
         )
         .map_err(|err| AdBlockError::Rkyv(err.to_string()))?;
+        let regex_cache = RegexCache::new(archived.regex_patterns.len());
 
-        Ok(Self { mmap, fingerprint })
+        Ok(Self {
+            mmap,
+            fingerprint,
+            regex_cache,
+        })
     }
 
     /// Returns the stored FNV-1a fingerprint from the snapshot header.
     #[must_use]
     pub const fn fingerprint(&self) -> u64 {
         self.fingerprint
+    }
+
+    #[cfg(test)]
+    pub(crate) fn regex_cache_initialized_count(&self) -> usize {
+        self.regex_cache.initialized_count()
     }
 
     /// Returns a zero-copy `MappedRuleSet` backed directly by the memory-mapped `rkyv` payload.
@@ -204,7 +216,7 @@ impl CompiledSnapshot {
                 &self.mmap[SNAPSHOT_HEADER_BYTES..],
             )
         };
-        Ok(MappedRuleSet::new(archived))
+        Ok(MappedRuleSet::new(archived, &self.regex_cache))
     }
 
     /// Deserializes an owned `'static` `CompiledRuleSet` from this validated mmap snapshot.

@@ -625,3 +625,127 @@ fn check_adblock_suspend_history_and_pure_move_skip() {
         .expect("close controller");
     env.teardown_if_idle();
 }
+
+#[test]
+fn check_async_script_sync_repeat_nav_idle_and_loading() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    let _lock = STA_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let port = listener.local_addr().expect("local_addr").port();
+    thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            thread::spawn(move || {
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/slow" {
+                    thread::sleep(Duration::from_millis(800));
+                }
+                let body = format!(
+                    "<!doctype html><meta charset=\"utf-8\"><title>Page {path}</title><body>{path}</body>"
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            });
+        }
+    });
+
+    let probe = TempProbeDir::new("repeat-nav");
+    let mut env = WinWebViewEnvironment::create_default(probe.path()).expect("env");
+    let mut ctrl = env
+        .create_win_controller(WebViewProfileMode::Standard)
+        .expect("controller");
+    ctrl.update_bounds(PhysicalRect::from_origin_size(0, 0, 800, 600), 1.0)
+        .expect("bounds");
+    ctrl.set_visible(true).expect("visible");
+    ctrl.configure_adblock(Arc::new(AdBlockEngine::new()), true, false)
+        .expect("adblock");
+
+    let wait_nav = |ctrl: &mut WinWebViewController, timeout: Duration| -> bool {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline {
+            pump_messages_once();
+            if ctrl
+                .poll_events()
+                .iter()
+                .any(|e| matches!(e, WebViewEvent::NavigationCompleted { is_success: true, .. }))
+            {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        false
+    };
+
+    // 1. Initial load using non-blocking script sync.
+    let page1 = format!("http://127.0.0.1:{port}/page1");
+    ctrl.begin_sync_document_start_scripts(Some(&page1), false, true, None, &[], &[])
+        .expect("begin sync page1");
+    ctrl.navigate(&page1).expect("nav page1");
+    assert!(wait_nav(&mut ctrl, Duration::from_secs(10)), "page1 load");
+
+    // 2. Repeat search/navigation while idle -> start slow page, then supersede while loading.
+    let slow = format!("http://127.0.0.1:{port}/slow");
+    ctrl.begin_sync_document_start_scripts(Some(&slow), false, true, None, &[], &[])
+        .expect("begin sync slow");
+    ctrl.navigate(&slow).expect("nav slow");
+    pump_for(Duration::from_millis(50));
+
+    let page2 = format!("http://127.0.0.1:{port}/page2");
+    ctrl.begin_sync_document_start_scripts(Some(&page2), false, true, None, &[], &[])
+        .expect("begin sync page2 while loading");
+    ctrl.navigate(&page2).expect("nav page2 while loading");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut arrived_page2 = false;
+    while Instant::now() < deadline {
+        pump_messages_once();
+        if let Ok(title) = ctrl.execute_script("document.title")
+            && title.contains("/page2")
+        {
+            arrived_page2 = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert!(arrived_page2, "repeat navigation while loading must reach /page2");
+
+    // 3. Verify non-blocking history & extensions queries complete without pumping inside callers.
+    let mut pending_history = ctrl
+        .begin_get_navigation_history(false)
+        .expect("begin_get_navigation_history");
+    let mut pending_exts = ctrl
+        .begin_list_browser_extensions()
+        .expect("begin_list_browser_extensions");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut hist_done = false;
+    let mut exts_done = false;
+    while Instant::now() < deadline && (!hist_done || !exts_done) {
+        pump_messages_once();
+        if !hist_done && let Some(res) = pending_history.try_complete() {
+            assert!(res.is_ok(), "history query failed: {res:?}");
+            hist_done = true;
+        }
+        if !exts_done && let Some(res) = pending_exts.try_complete() {
+            assert!(res.is_ok(), "extensions query failed: {res:?}");
+            exts_done = true;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(hist_done && exts_done, "async queries must complete cleanly");
+
+    env.notify_controller_closed(&mut ctrl)
+        .expect("close controller");
+    env.teardown_if_idle();
+}

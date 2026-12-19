@@ -28,6 +28,8 @@ impl BrowserWindow {
 
     pub(crate) fn has_pending_webviews(&self) -> bool {
         self.pending_webview_env.is_some()
+            || self.pending_history_menu.is_some()
+            || self.pending_extension_list.is_some()
             || !self.pending_controllers.is_empty()
             || !self.pending_navigations.is_empty()
             || self
@@ -117,6 +119,9 @@ impl BrowserWindow {
     }
 
     pub(crate) fn shutdown_all_controllers_and_popups(&mut self, cx: &mut Context<Self>) {
+        self.pending_prewarm_controller = None;
+        self.pending_history_menu = None;
+        self.pending_extension_list = None;
         self.close_all_popups(cx);
         for mut ctrl in self.deferred_disposal.drain(..) {
             let _ = ctrl.close();
@@ -170,8 +175,10 @@ impl BrowserWindow {
             }
         }
 
-        // 2. Once environment is ready, kick off pending per-tab controller creations.
-        if let Some(env) = self.webview_env.as_ref()
+        // 2. Once environment is ready, kick off pending per-tab controller creations
+        //    (reusing a standby pre-warmed standard controller immediately when available).
+        let mut completed: Vec<(i32, String, Result<WinWebViewController, String>)> = Vec::new();
+        if let Some(env) = self.webview_env.as_mut()
             && let Some(main_hwnd) = self.main_hwnd
             && !self.pending_navigations.is_empty()
         {
@@ -203,6 +210,13 @@ impl BrowserWindow {
                     }
                     continue;
                 }
+                if profile_mode == WebViewProfileMode::Standard
+                    && let Ok(Some(prewarmed)) = env.try_take_prewarmed_controller(main_hwnd)
+                {
+                    completed.push((tab_id, target_url, Ok(prewarmed)));
+                    dirty = true;
+                    continue;
+                }
                 match env.begin_create_win_controller_for_hwnd(main_hwnd, profile_mode) {
                     Ok(pending_ctrl) => {
                         self.pending_controllers
@@ -224,11 +238,9 @@ impl BrowserWindow {
             }
         }
 
-        // 3. Poll in-flight controller creations and attach completed controllers.
+        // 3. Poll in-flight controller creations and attach completed (or reused) controllers.
         if !self.pending_controllers.is_empty() && self.webview_env.is_some() {
             let mut still_pending = Vec::new();
-            let mut completed: Vec<(i32, String, Result<WinWebViewController, String>)> =
-                Vec::new();
             if let Some(env) = self.webview_env.as_mut() {
                 for (tab_id, target_url, mut pending_ctrl) in self.pending_controllers.drain(..) {
                     if let Some(res) = pending_ctrl.try_complete(env) {
@@ -239,65 +251,65 @@ impl BrowserWindow {
                 }
             }
             self.pending_controllers = still_pending;
+        }
 
-            if !completed.is_empty() {
-                let content_rect = compute_content_physical_rect(
-                    window.bounds(),
-                    window.scale_factor(),
-                    self.metrics
-                        .top_chrome_height_px(self.find_bar_visible, window.is_fullscreen()),
-                );
-                let scale = window.scale_factor();
-                let adblock = Arc::clone(&self.adblock_engine);
-                let adblock_enabled = self.state.ad_block_enabled;
-                let reduce_motion = self.state.reduce_website_motion_enabled;
-                let exception_hosts = self.state.ad_block_exception_hosts.clone();
+        if !completed.is_empty() {
+            let content_rect = compute_content_physical_rect(
+                window.bounds(),
+                window.scale_factor(),
+                self.metrics
+                    .top_chrome_height_px(self.find_bar_visible, window.is_fullscreen()),
+            );
+            let scale = window.scale_factor();
+            let adblock = Arc::clone(&self.adblock_engine);
+            let adblock_enabled = self.state.ad_block_enabled;
+            let reduce_motion = self.state.reduce_website_motion_enabled;
+            let exception_hosts = self.state.ad_block_exception_hosts.clone();
 
-                for (tab_id, target_url, res) in completed {
-                    match res {
-                        Ok(mut ctrl) => {
-                            ctrl.set_event_wake(Arc::clone(&self.wake_ui));
-                            let _ = ctrl.configure_adblock(Arc::clone(&adblock), adblock_enabled, false);
-                            let _ = ctrl.sync_document_start_scripts(
-                                Some(&target_url),
-                                reduce_motion,
-                                adblock_enabled,
-                                None,
-                                &exception_hosts,
-                                &[],
-                            );
-                            let saved_zoom = SitePreferencePolicy::get_zoom(
-                                &self.state.site_zoom,
-                                Some(&target_url),
-                            );
-                            let _ = ctrl.set_zoom_factor(saved_zoom);
-                            let _ = ctrl.update_bounds(content_rect, scale);
-                            let _ = ctrl.set_visible(tab_id == self.active_tab_id);
-                            let _ = ctrl.navigate(&target_url);
-                            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
-                                tab.zoom_factor = saved_zoom;
-                                tab.controller = Some(ctrl);
-                            } else {
-                                self.deferred_disposal.push(ctrl);
-                            }
-                            dirty = true;
+            for (tab_id, target_url, res) in completed {
+                match res {
+                    Ok(mut ctrl) => {
+                        ctrl.set_event_wake(Arc::clone(&self.wake_ui));
+                        let _ = ctrl.configure_adblock(Arc::clone(&adblock), adblock_enabled, false);
+                        let _ = ctrl.begin_sync_document_start_scripts(
+                            Some(&target_url),
+                            reduce_motion,
+                            adblock_enabled,
+                            None,
+                            &exception_hosts,
+                            &[],
+                        );
+                        let saved_zoom = SitePreferencePolicy::get_zoom(
+                            &self.state.site_zoom,
+                            Some(&target_url),
+                        );
+                        let _ = ctrl.set_zoom_factor(saved_zoom);
+                        let _ = ctrl.update_bounds(content_rect, scale);
+                        let _ = ctrl.set_visible(tab_id == self.active_tab_id);
+                        let _ = ctrl.navigate(&target_url);
+                        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                            tab.zoom_factor = saved_zoom;
+                            tab.controller = Some(ctrl);
+                        } else {
+                            self.deferred_disposal.push(ctrl);
                         }
-                        Err(err) => {
-                            let msg = format!("WebView2 controller creation failed: {err}");
-                            let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
-                            #[cfg(debug_assertions)]
-                            eprintln!("[misha-app] {msg}");
-                            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
-                                tab.is_loading = false;
-                                tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
-                            }
-                            dirty = true;
+                        dirty = true;
+                    }
+                    Err(err) => {
+                        let msg = format!("WebView2 controller creation failed: {err}");
+                        let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                        #[cfg(debug_assertions)]
+                        eprintln!("[misha-app] {msg}");
+                        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                            tab.is_loading = false;
+                            tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
                         }
+                        dirty = true;
                     }
                 }
-                let _ = self.sync_all_pane_bounds(window);
-                cx.notify();
             }
+            let _ = self.sync_all_pane_bounds(window);
+            cx.notify();
         }
 
         dirty
@@ -612,9 +624,18 @@ impl BrowserWindow {
             dirty = true;
         }
 
-        // 0c. Lazily pre-warm 1 standby WebView2 controller 2 s after a web navigation completes
-        // when at least 1 live controller exists, memory load < 80%, and no navigation is active.
-        if self.pending_controllers.is_empty()
+        // 0c. Lazily pre-warm 1 standby WebView2 controller (non-blocking, zero `pump_until_ready`)
+        // 2 s after a web navigation completes when at least 1 live controller exists, memory load
+        // < 80%, and no navigation is active.
+        if let Some(mut pending_prewarm) = self.pending_prewarm_controller.take() {
+            if let Some(env) = self.webview_env.as_mut() {
+                match pending_prewarm.try_complete(env) {
+                    Some(Ok(ctrl)) => env.store_prewarmed_controller(ctrl),
+                    Some(Err(_)) => {}
+                    None => self.pending_prewarm_controller = Some(pending_prewarm),
+                }
+            }
+        } else if self.pending_controllers.is_empty()
             && self.pending_navigations.is_empty()
             && !self.tabs.iter().any(|t| t.is_loading)
         {
@@ -639,9 +660,70 @@ impl BrowserWindow {
                 elapsed_ms,
             ) {
                 self.last_nav_completed_at = None;
-                if let Some(env) = self.webview_env.as_mut() {
-                    let _ = env.prewarm_controllers(1);
+                if let Some(env) = self.webview_env.as_ref()
+                    && let Ok(pending) = env.begin_prewarm_standard_controller()
+                {
+                    self.pending_prewarm_controller = Some(pending);
                 }
+            }
+        }
+
+        // 0d. Poll non-blocking Back/Forward navigation history menu query.
+        if let Some((mut pending, x_px, y_px)) = self.pending_history_menu.take() {
+            match pending.try_complete() {
+                Some(Ok(history)) => {
+                    let items: Vec<ContextMenuItem> = history
+                        .entries
+                        .into_iter()
+                        .rev()
+                        .take(10)
+                        .map(|e| ContextMenuItem {
+                            id: format!("nav:{}", e.url),
+                            label: e.title,
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        })
+                        .collect();
+                    if !items.is_empty() {
+                        self.open_context_menu(
+                            Some("Navigation History".to_owned()),
+                            items,
+                            x_px,
+                            y_px,
+                            window,
+                            cx,
+                        );
+                    }
+                    dirty = true;
+                }
+                Some(Err(_)) => {}
+                None => self.pending_history_menu = Some((pending, x_px, y_px)),
+            }
+        }
+
+        // 0e. Poll non-blocking Extensions Manager list refresh query.
+        if let Some(mut pending) = self.pending_extension_list.take() {
+            match pending.try_complete() {
+                Some(Ok(installed)) => {
+                    self.extensions_list = installed
+                        .into_iter()
+                        .map(|e| ExtensionListEntry {
+                            id: e.id,
+                            name: e.name,
+                            version: String::new(),
+                            source_badge: "WebView2".to_owned(),
+                            enabled: e.is_enabled,
+                            permissions_summary: String::new(),
+                        })
+                        .collect();
+                    if self.popups.extensions_manager.is_some() {
+                        self.open_extensions_manager(window, cx);
+                    }
+                    dirty = true;
+                }
+                Some(Err(_)) => {}
+                None => self.pending_extension_list = Some(pending),
             }
         }
 

@@ -94,33 +94,11 @@ impl BrowserWindow {
                 }
                 ToolbarAction::ShowBackHistoryMenu { x_px, y_px }
                 | ToolbarAction::ShowForwardHistoryMenu { x_px, y_px } => {
-                    let entries = self
-                        .active_tab_mut()
-                        .and_then(|t| t.controller.as_mut())
-                        .and_then(|c| c.get_navigation_history(false).ok())
-                        .map(|h| h.entries)
-                        .unwrap_or_default();
-                    let items: Vec<ContextMenuItem> = entries
-                        .into_iter()
-                        .rev()
-                        .take(10)
-                        .map(|e| ContextMenuItem {
-                            id: format!("nav:{}", e.url),
-                            label: e.title,
-                            shortcut: None,
-                            enabled: true,
-                            is_separator: false,
-                        })
-                        .collect();
-                    if !items.is_empty() {
-                        self.open_context_menu(
-                            Some("Navigation History".to_owned()),
-                            items,
-                            x_px,
-                            y_px,
-                            window,
-                            cx,
-                        );
+                    if let Some(tab) = self.active_tab_mut()
+                        && let Some(ctrl) = tab.controller.as_mut()
+                        && let Ok(pending) = ctrl.begin_get_navigation_history(false)
+                    {
+                        self.pending_history_menu = Some((pending, x_px, y_px));
                     }
                 }
                 ToolbarAction::ReloadOrStop => {
@@ -590,24 +568,11 @@ impl BrowserWindow {
                     if !self.config.is_private {
                         for tab in &mut self.tabs {
                             if let Some(ctrl) = tab.controller.as_mut()
-                                && let Ok(installed) = ctrl.list_browser_extensions()
+                                && let Ok(pending) = ctrl.begin_list_browser_extensions()
                             {
-                                self.extensions_list = installed
-                                    .into_iter()
-                                    .map(|e| ExtensionListEntry {
-                                        id: e.id,
-                                        name: e.name,
-                                        version: String::new(),
-                                        source_badge: "WebView2".to_owned(),
-                                        enabled: e.is_enabled,
-                                        permissions_summary: String::new(),
-                                    })
-                                    .collect();
+                                self.pending_extension_list = Some(pending);
                                 break;
                             }
-                        }
-                        if self.popups.extensions_manager.is_some() {
-                            self.open_extensions_manager(window, cx);
                         }
                     }
                 }
@@ -644,7 +609,7 @@ impl BrowserWindow {
                             },
                         );
                         if matches_host && let Some(ctrl) = tab.controller.as_mut() {
-                            let _ = ctrl.sync_document_start_scripts(
+                            let _ = ctrl.begin_sync_document_start_scripts(
                                 Some(&tab.url),
                                 reduce_motion,
                                 adblock_enabled,

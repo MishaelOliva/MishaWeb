@@ -129,6 +129,11 @@ impl RegexCache {
         });
         compiled.as_ref().is_some_and(|re| re.is_match(text))
     }
+
+    #[cfg(test)]
+    pub(crate) fn initialized_count(&self) -> usize {
+        self.slots.iter().filter(|cell| cell.get().is_some()).count()
+    }
 }
 
 /// Owned, compiled ABP/uBO rule set.
@@ -485,7 +490,7 @@ impl CompiledRuleSet {
 /// Zero-copy view over a memory-mapped `rkyv` (`compiled-rules-v2.rkyv`) snapshot.
 pub struct MappedRuleSet<'a> {
     archived: &'a ArchivedCompiledRuleSetData,
-    regex_cache: RegexCache,
+    regex_cache: &'a RegexCache,
 }
 
 impl std::fmt::Debug for MappedRuleSet<'_> {
@@ -498,8 +503,10 @@ impl std::fmt::Debug for MappedRuleSet<'_> {
 }
 
 impl<'a> MappedRuleSet<'a> {
-    pub(crate) fn new(archived: &'a ArchivedCompiledRuleSetData) -> Self {
-        let regex_cache = RegexCache::new(archived.regex_patterns.len());
+    pub(crate) fn new(
+        archived: &'a ArchivedCompiledRuleSetData,
+        regex_cache: &'a RegexCache,
+    ) -> Self {
         Self {
             archived,
             regex_cache,
@@ -526,7 +533,7 @@ impl<'a> MappedRuleSet<'a> {
         let src = source_url.and_then(ParsedUrl::parse);
         should_block_parsed(
             self.archived,
-            &self.regex_cache,
+            self.regex_cache,
             &req,
             src.as_ref(),
             resource_type,
@@ -547,7 +554,7 @@ impl<'a> MappedRuleSet<'a> {
         let src = source_url.and_then(ParsedUrl::parse);
         evaluate_parsed(
             self.archived,
-            &self.regex_cache,
+            self.regex_cache,
             &req,
             src.as_ref(),
             resource_type,
@@ -560,7 +567,7 @@ impl<'a> MappedRuleSet<'a> {
         let Some(page) = ParsedUrl::parse(page_url) else {
             return String::new();
         };
-        get_cosmetic_css_parsed(self.archived, &self.regex_cache, &page)
+        get_cosmetic_css_parsed(self.archived, self.regex_cache, &page)
     }
 }
 

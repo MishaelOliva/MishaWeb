@@ -158,7 +158,7 @@ impl BrowserWindow {
             tab.crashed_reason = None;
             tab.is_reader_mode = false;
             if let Some(ctrl) = tab.controller.as_mut() {
-                let _ = ctrl.sync_document_start_scripts(
+                let _ = ctrl.begin_sync_document_start_scripts(
                     Some(&target_url),
                     reduce_motion,
                     adblock_enabled,
@@ -210,6 +210,7 @@ impl BrowserWindow {
     }
 
     pub(super) fn activate_tab(&mut self, tab_id: i32, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_history_menu = None;
         self.close_suggestion_popup(cx);
         self.close_zoom_popup(cx);
         if !self.tabs.iter().any(|t| t.id == tab_id) {
@@ -602,6 +603,7 @@ impl BrowserWindow {
     }
 
     pub(super) fn close_tab(&mut self, tab_id: i32, window: &mut Window, cx: &mut Context<Self>) {
+        self.pending_history_menu = None;
         self.close_suggestion_popup(cx);
         // Cancel any queued permission prompts for the closing tab and advance FIFO queue.
         if self.permission_queue.cancel_for_tab(tab_id) {

@@ -88,6 +88,53 @@ impl WinWebViewController {
         pump_until_ready(&slot, DEFAULT_COM_TIMEOUT, "GetBrowserExtensions")?
     }
 
+    /// Starts a non-blocking `GetBrowserExtensions` query without calling `pump_until_ready`.
+    pub fn begin_list_browser_extensions(&self) -> Result<PendingExtensionList, WebViewError> {
+        let profile7: ICoreWebView2Profile7 = self
+            .raw_profile()?
+            .cast()
+            .map_err(|err| com_err("cast ICoreWebView2Profile7", err))?;
+        let slot: AsyncSlot<Vec<InstalledExtensionInfo>> = Rc::new(RefCell::new(None));
+        let slot_cb = Rc::clone(&slot);
+        let state_cb = Rc::clone(&self.state);
+
+        let handler =
+            ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |hr, list_opt| {
+                let outcome = match hr {
+                    Ok(()) => match list_opt {
+                        Some(list) => {
+                            let mut count = 0u32;
+                            if let Err(err) = unsafe { list.Count(&mut count) } {
+                                Err(com_err("ICoreWebView2BrowserExtensionList::Count", err))
+                            } else {
+                                let mut items = Vec::with_capacity(count as usize);
+                                for idx in 0..count {
+                                    if let Ok(ext) = unsafe { list.GetValueAtIndex(idx) }
+                                        && let Ok(info) = read_extension_info(&ext)
+                                    {
+                                        items.push(info);
+                                    }
+                                }
+                                Ok(items)
+                            }
+                        }
+                        None => Ok(Vec::new()),
+                    },
+                    Err(err) => Err(WebViewError::ExtensionOperationFailed(format!(
+                        "GetBrowserExtensions failed: {err}"
+                    ))),
+                };
+                *slot_cb.borrow_mut() = Some(outcome);
+                state_cb.borrow().notify_wake();
+                Ok(())
+            }));
+
+        // SAFETY: Async query on live `ICoreWebView2Profile7` outside any `RefCell` borrow.
+        unsafe { profile7.GetBrowserExtensions(&handler) }
+            .map_err(|err| com_err("GetBrowserExtensions(async list)", err))?;
+        Ok(PendingExtensionList { slot })
+    }
+
     /// Enables or disables a browser extension by ID.
     pub fn set_browser_extension_enabled(
         &mut self,

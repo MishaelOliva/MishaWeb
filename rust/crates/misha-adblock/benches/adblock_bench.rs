@@ -201,7 +201,6 @@ fn bench_adblock(c: &mut Criterion) {
         });
     });
 
-    drop(mapped);
     drop(snap);
     let _ = fs::remove_dir_all(&temp_dir);
 }
