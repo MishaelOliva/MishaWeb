@@ -7,7 +7,10 @@ pub mod environment;
 pub use com_helpers::{
     ComStaGuard, HiddenHostWindow, pump_for, pump_messages_once, pump_until_ready,
 };
-pub use controller::{HostResourceAccessKind, ScrollSnapshot, WinWebViewController};
+pub use controller::{
+    HostResourceAccessKind, PendingScrollSnapshot, PendingTrySuspend, ScrollSnapshot,
+    WinWebViewController,
+};
 pub use environment::{
     PendingWebViewController, PendingWebViewEnvironment, WinWebViewEnvironment,
     default_environment_config, memory_tier_from_system,

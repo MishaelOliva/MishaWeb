@@ -25,12 +25,12 @@ use gpui::{
     WindowOptions, point, px, size,
 };
 use misha_platform_win::{
-    ProbeLaunchMode, SingleInstanceMutex, SingleInstancePipeServer,
+    ProbeLaunchMode, RotatingLog, SingleInstanceMutex, SingleInstancePipeServer,
     current_user_single_instance_identity, install_emergency_panic_hook, parse_probe_launch_args,
     parse_startup_arguments, resolve_startup_address, try_send_navigation_to_pipe,
     wait_for_restart_predecessor,
 };
-use misha_state::{BrowserStateStore, SavedWindowPresentation};
+use misha_state::{BrowserState, BrowserStateStore, SavedWindowPresentation};
 use misha_ui_chrome::register_chrome_keybindings;
 use misha_webview::PhysicalRect;
 
@@ -165,7 +165,19 @@ fn main() {
     };
 
     let crash_log_path = app_folder.join("Logs").join("crash.log");
-    install_emergency_panic_hook(crash_log_path, || {});
+    let diagnostics_log = Arc::new(RotatingLog::new(
+        app_folder.join("Logs").join("diagnostics.log"),
+    ));
+    type PanicFlushCallback = Box<dyn Fn() + Send + Sync>;
+    let panic_flush_slot: Arc<Mutex<Option<PanicFlushCallback>>> = Arc::new(Mutex::new(None));
+    let panic_flush_cb = Arc::clone(&panic_flush_slot);
+    install_emergency_panic_hook(crash_log_path, move || {
+        if let Ok(guard) = panic_flush_cb.try_lock()
+            && let Some(flush) = guard.as_ref()
+        {
+            flush();
+        }
+    });
 
     let probe_startup_url = probe.as_ref().and_then(|p| match &p.mode {
         ProbeLaunchMode::PrivateProbe { startup_url }
@@ -256,15 +268,39 @@ fn main() {
         None
     };
 
-    let initial_placement = if !is_self_test && !is_probe_mode {
-        BrowserStateStore::new(&app_folder)
-            .ok()
-            .and_then(|mut s| s.load().window_placement)
-            .filter(|p| p.width > 0 && p.height > 0)
-            .map(|saved| clamp_placement_to_nearest_monitor(&saved))
-    } else {
-        None
-    };
+    let (preloaded_store, preloaded_state, initial_placement) =
+        if !is_private && !is_self_test && !is_probe_mode {
+            if let Ok(mut store) = BrowserStateStore::new(&app_folder) {
+                let state = store.load();
+                let placement = state
+                    .window_placement
+                    .clone()
+                    .filter(|p| p.width > 0 && p.height > 0)
+                    .map(|saved| clamp_placement_to_nearest_monitor(&saved));
+                let shared_store = Arc::new(Mutex::new(store));
+                (Some(shared_store), Some(state), placement)
+            } else {
+                (None, None, None)
+            }
+        } else {
+            (None, None, None)
+        };
+    let preloaded_state_slot: Arc<Mutex<Option<BrowserState>>> =
+        Arc::new(Mutex::new(preloaded_state));
+    if !is_private && !is_self_test && !is_probe_mode {
+        let diag = Arc::clone(&diagnostics_log);
+        let shared_store_for_panic = preloaded_store.clone();
+        if let Ok(mut guard) = panic_flush_slot.lock() {
+            *guard = Some(Box::new(move || {
+                if let Some(ref shared_store) = shared_store_for_panic
+                    && let Ok(store) = shared_store.try_lock()
+                {
+                    let _ = store.flush();
+                }
+                let _ = diag.write_entry("panic", "emergency panic hook invoked");
+            }));
+        }
+    }
 
     let initial_window_bounds = if let Some(ref clamped) = initial_placement {
         let phys =
@@ -299,6 +335,9 @@ fn main() {
         self_test_phase4_url,
         pending_ipc_navigations,
         ipc_wake_slot,
+        diagnostics_log,
+        preloaded_store,
+        preloaded_state: preloaded_state_slot,
     };
 
     gpui_platform::application().run(move |cx| {

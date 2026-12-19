@@ -10,7 +10,7 @@ use webview2_com::CoTaskMemPWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
 use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IStream,
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IStream, STATFLAG_NONAME, STATSTG,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
@@ -223,26 +223,63 @@ pub fn create_memory_stream() -> Result<IStream, WebViewError> {
         .map_err(|err| com_err("CreateStreamOnHGlobal", err))
 }
 
-/// Reads all bytes written to an `HGLOBAL`-backed COM `IStream`.
+/// Reads all bytes written to an `HGLOBAL`-backed COM `IStream` using its logical length.
 pub fn read_memory_stream(stream: &IStream) -> Result<Vec<u8>, WebViewError> {
+    let mut stat = STATSTG::default();
+    // SAFETY: `stream` is a valid COM `IStream` and `STATFLAG_NONAME` avoids allocating a name string.
+    unsafe { stream.Stat(&mut stat, STATFLAG_NONAME) }
+        .map_err(|err| com_err("IStream::Stat", err))?;
+    let logical_len = usize::try_from(stat.cbSize).unwrap_or(0);
+
     // SAFETY: `stream` was created via `CreateStreamOnHGlobal`.
     let hglobal = unsafe { GetHGlobalFromStream(stream) }
         .map_err(|err| com_err("GetHGlobalFromStream", err))?;
     // SAFETY: `hglobal` is a valid global memory handle owned by `stream`.
-    let size = unsafe { GlobalSize(hglobal) };
-    if size == 0 {
+    let global_size = unsafe { GlobalSize(hglobal) };
+    let copy_len = logical_len.min(global_size);
+    if copy_len == 0 {
         return Ok(Vec::new());
     }
-    // SAFETY: Locking `hglobal` to copy `size` bytes, then unlocking unconditionally.
+    // SAFETY: Locking `hglobal` to copy `copy_len` bytes, then unlocking unconditionally.
     let ptr = unsafe { GlobalLock(hglobal) };
     if ptr.is_null() {
         return Err(WebViewError::Platform(
             "GlobalLock returned null for IStream buffer".to_owned(),
         ));
     }
-    let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), size) }.to_vec();
+    // SAFETY: `ptr` is non-null and `copy_len <= global_size` bounds the slice within the locked allocation.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), copy_len) }.to_vec();
+    // SAFETY: Paired with `GlobalLock(hglobal)` above.
     unsafe {
         let _ = GlobalUnlock(hglobal);
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_memory_stream_respects_logical_length() {
+        let stream = create_memory_stream().expect("create_memory_stream");
+        let payload = b"13-byte-check";
+        assert_eq!(payload.len(), 13);
+
+        let mut written: u32 = 0;
+        // SAFETY: `payload` is valid for reading `payload.len()` bytes and `written` is a valid out-param.
+        let hr = unsafe {
+            stream.Write(
+                payload.as_ptr().cast(),
+                u32::try_from(payload.len()).expect("len fits u32"),
+                Some(&mut written),
+            )
+        };
+        assert!(hr.is_ok(), "IStream::Write failed: {hr:?}");
+        assert_eq!(written, 13);
+
+        let bytes = read_memory_stream(&stream).expect("read_memory_stream");
+        assert_eq!(bytes.len(), 13);
+        assert_eq!(bytes.as_slice(), payload);
+    }
 }

@@ -101,7 +101,7 @@ impl Render for BrowserWindow {
                     multi_view_preset: self.multi_view.preset(),
                     is_compact,
                     zoom_factor: self.active_tab_zoom_factor(),
-                    zoom_popup_open: self.zoom_popup.is_some(),
+                    zoom_popup_open: self.popups.zoom_popup.is_some(),
                     is_start_page,
                 },
                 Arc::clone(&self.on_toolbar_action),

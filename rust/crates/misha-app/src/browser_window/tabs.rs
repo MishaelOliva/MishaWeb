@@ -23,6 +23,8 @@ pub(super) struct TabRecord {
     pub(super) consecutive_suspend_failures: u32,
     pub(super) scroll_snapshot: Option<ScrollSnapshot>,
     pub(super) pending_scroll_restore: Option<ScrollSnapshot>,
+    pub(super) pending_scroll_capture: Option<(PendingScrollSnapshot, TabLifecycleAction)>,
+    pub(super) pending_suspend: Option<PendingTrySuspend>,
     pub(super) zoom_factor: f64,
     pub(super) low_memory_hint: bool,
     pub(super) controller: Option<WinWebViewController>,
@@ -49,6 +51,8 @@ impl TabRecord {
             consecutive_suspend_failures: 0,
             scroll_snapshot: None,
             pending_scroll_restore: None,
+            pending_scroll_capture: None,
+            pending_suspend: None,
             zoom_factor: 1.0,
             low_memory_hint: false,
             controller: None,
@@ -173,7 +177,10 @@ impl BrowserWindow {
                         self.pending_webview_env = Some(pending_env);
                     }
                     Err(err) => {
-                        eprintln!("[misha-app] WebView2 environment start failed: {err}");
+                        let msg = format!("WebView2 environment start failed: {err}");
+                        let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                        #[cfg(debug_assertions)]
+                        eprintln!("[misha-app] {msg}");
                         if let Some(tab) = self.active_tab_mut() {
                             tab.is_loading = false;
                             tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
@@ -232,6 +239,13 @@ impl BrowserWindow {
         let mut wake_recreate_url: Option<String> = None;
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
             tab.last_active_utc_ns = Some(now_ns);
+            tab.pending_scroll_capture = None;
+            if tab.pending_suspend.is_some() {
+                tab.is_sleeping = false;
+                if let Some(ctrl) = tab.controller.as_mut() {
+                    let _ = ctrl.set_visible(true);
+                }
+            }
             if tab.low_memory_hint {
                 tab.low_memory_hint = false;
             }
@@ -292,7 +306,10 @@ impl BrowserWindow {
                     self.pending_webview_env = Some(pending_env);
                 }
                 Err(err) => {
-                    eprintln!("[misha-app] WebView2 environment start failed: {err}");
+                    let msg = format!("WebView2 environment start failed: {err}");
+                    let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                    #[cfg(debug_assertions)]
+                    eprintln!("[misha-app] {msg}");
                     if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                         tab.is_loading = false;
                         tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
@@ -446,20 +463,27 @@ impl BrowserWindow {
             let Some(tab) = self.tabs.iter_mut().find(|t| t.id == decision.id) else {
                 continue;
             };
+            if tab.pending_scroll_capture.is_some() || tab.pending_suspend.is_some() {
+                continue;
+            }
             match decision.action {
                 TabLifecycleAction::Suspend => {
                     if let Some(ctrl) = tab.controller.as_mut() {
-                        if tab.scroll_snapshot.is_none() {
-                            tab.scroll_snapshot = ctrl.capture_scroll_snapshot().ok();
+                        if tab.scroll_snapshot.is_none()
+                            && let Ok(pending) = ctrl.begin_capture_scroll_snapshot()
+                        {
+                            tab.pending_scroll_capture =
+                                Some((pending, TabLifecycleAction::Suspend));
+                            changed = true;
+                            continue;
                         }
                         let _ = ctrl.set_visible(false);
-                        match ctrl.try_suspend() {
-                            Ok(true) => {
-                                tab.is_sleeping = true;
-                                tab.consecutive_suspend_failures = 0;
+                        match ctrl.begin_try_suspend() {
+                            Ok(pending) => {
+                                tab.pending_suspend = Some(pending);
                                 changed = true;
                             }
-                            Ok(false) | Err(_) => {
+                            Err(_) => {
                                 tab.consecutive_suspend_failures =
                                     tab.consecutive_suspend_failures.saturating_add(1);
                                 let _ = ctrl.set_low_memory_usage_target(true);
@@ -468,16 +492,100 @@ impl BrowserWindow {
                     }
                 }
                 TabLifecycleAction::Discard => {
+                    if let Some(ctrl) = tab.controller.as_mut()
+                        && tab.scroll_snapshot.is_none()
+                        && let Ok(pending) = ctrl.begin_capture_scroll_snapshot()
+                    {
+                        tab.pending_scroll_capture = Some((pending, TabLifecycleAction::Discard));
+                        changed = true;
+                        continue;
+                    }
                     if let Some(mut ctrl) = tab.controller.take() {
-                        if tab.scroll_snapshot.is_none() {
-                            tab.scroll_snapshot = ctrl.capture_scroll_snapshot().ok();
-                        }
                         let _ = ctrl.set_visible(false);
                         self.deferred_disposal.push(ctrl);
                         tab.is_sleeping = true;
                         tab.consecutive_suspend_failures = 0;
                         changed = true;
                     }
+                }
+            }
+        }
+        changed
+    }
+
+    pub(super) fn poll_pending_tab_lifecycle(&mut self) -> bool {
+        let visible_ids: Vec<i32> = self.multi_view.visible_tab_ids().to_vec();
+        let active_id = self.active_tab_id;
+        let mut changed = false;
+
+        for tab in &mut self.tabs {
+            let is_still_inactive = tab.id != active_id && !visible_ids.contains(&tab.id);
+
+            if let Some((mut pending, action)) = tab.pending_scroll_capture.take() {
+                if let Some(res) = pending.try_complete() {
+                    if let Ok(snap) = res {
+                        tab.scroll_snapshot = Some(snap);
+                    }
+                    changed = true;
+                    if is_still_inactive {
+                        match action {
+                            TabLifecycleAction::Suspend => {
+                                if let Some(ctrl) = tab.controller.as_mut() {
+                                    let _ = ctrl.set_visible(false);
+                                    match ctrl.begin_try_suspend() {
+                                        Ok(pending_suspend) => {
+                                            tab.pending_suspend = Some(pending_suspend);
+                                        }
+                                        Err(_) => {
+                                            tab.consecutive_suspend_failures =
+                                                tab.consecutive_suspend_failures.saturating_add(1);
+                                            let _ = ctrl.set_low_memory_usage_target(true);
+                                        }
+                                    }
+                                }
+                            }
+                            TabLifecycleAction::Discard => {
+                                if let Some(mut ctrl) = tab.controller.take() {
+                                    let _ = ctrl.set_visible(false);
+                                    self.deferred_disposal.push(ctrl);
+                                    tab.is_sleeping = true;
+                                    tab.consecutive_suspend_failures = 0;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    tab.pending_scroll_capture = Some((pending, action));
+                }
+            }
+
+            if let Some(mut pending) = tab.pending_suspend.take() {
+                if let Some(res) = pending.try_complete() {
+                    changed = true;
+                    if !is_still_inactive {
+                        if let Some(ctrl) = tab.controller.as_mut() {
+                            let _ = ctrl.resume();
+                            let _ = ctrl.set_visible(true);
+                        }
+                        tab.is_sleeping = false;
+                        tab.consecutive_suspend_failures = 0;
+                    } else {
+                        match res {
+                            Ok(true) => {
+                                tab.is_sleeping = true;
+                                tab.consecutive_suspend_failures = 0;
+                            }
+                            Ok(false) | Err(_) => {
+                                tab.consecutive_suspend_failures =
+                                    tab.consecutive_suspend_failures.saturating_add(1);
+                                if let Some(ctrl) = tab.controller.as_mut() {
+                                    let _ = ctrl.set_low_memory_usage_target(true);
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    tab.pending_suspend = Some(pending);
                 }
             }
         }
@@ -545,7 +653,8 @@ impl BrowserWindow {
         }
         if upsert_site_zoom(&mut self.state.site_zoom, url, factor) {
             self.state_revision += 1;
-            if let Some(store) = self.state_store.as_ref() {
+            if let Some(store) = self.state_store.as_ref()
+                && let Ok(store) = store.lock() {
                 let _ = store.queue_save(self.state.clone());
             }
         }
@@ -585,7 +694,7 @@ impl BrowserWindow {
 
         if show_popup {
             self.open_or_update_zoom_popup(None, auto_dismiss, window, cx);
-        } else if let Some(hosted) = self.zoom_popup.as_ref() {
+        } else if let Some(hosted) = self.popups.zoom_popup.as_ref() {
             let _ = hosted.handle.update(cx, |view, _win, cx| {
                 view.update_zoom(factor, cx);
             });

@@ -91,10 +91,10 @@ impl BrowserWindow {
                 .await;
             let _ = weak.update_in(cx, move |this, window, cx| {
                 let fg_after_popup = get_foreground_hwnd();
-                let popup_hwnd = this.suggestion_popup.as_ref().and_then(|p| p.hwnd);
+                let popup_hwnd = this.popups.suggestion_popup.as_ref().and_then(|p| p.hwnd);
                 let foreground_preserved =
                     fg_after_popup == fg_before_popup && popup_hwnd != Some(fg_after_popup);
-                let popup_rgb = this.suggestion_popup.as_ref().and_then(|p| {
+                let popup_rgb = this.popups.suggestion_popup.as_ref().and_then(|p| {
                     let r = p.clamped_screen_rect;
                     sample_screen_pixel_rgb(r.left + 8, r.top + 8)
                 });

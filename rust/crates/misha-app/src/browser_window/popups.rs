@@ -13,7 +13,7 @@ impl BrowserWindow {
         if item.state == DownloadState::Completed {
             self.toast_timer.arm(Instant::now());
         }
-        if let Some(existing) = self.download_toast.as_ref() {
+        if let Some(existing) = self.popups.download_toast.as_ref() {
             let _ = existing.handle.update(cx, |v, _, cx| v.update_item(item, cx));
             return;
         }
@@ -42,11 +42,16 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.download_toast.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.download_toast.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -84,11 +89,16 @@ impl BrowserWindow {
                 cx,
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.downloads_manager.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.downloads_manager.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -130,11 +140,16 @@ impl BrowserWindow {
                 cx,
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.extensions_manager.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.extensions_manager.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -175,7 +190,7 @@ impl BrowserWindow {
 
     pub(super) fn refresh_site_info_popover(&mut self, host: &str, cx: &mut Context<Self>) {
         let summary = self.build_site_permission_summary(host);
-        if let Some(hosted) = self.site_info_popover.as_ref() {
+        if let Some(hosted) = self.popups.site_info_popover.as_ref() {
             let _ = hosted.handle.update(cx, |view, _win, cx| {
                 view.set_summary(summary, cx);
             });
@@ -189,7 +204,7 @@ impl BrowserWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(prev) = self.site_info_popover.take() {
+        if let Some(prev) = self.popups.site_info_popover.take() {
             close_popup_window(prev.any_handle(), cx);
         }
         let Some(main_hwnd) = self.main_hwnd else {
@@ -223,11 +238,16 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.site_info_popover.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.site_info_popover.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -268,11 +288,16 @@ impl BrowserWindow {
                 cx,
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.saved_items_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.saved_items_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -310,11 +335,16 @@ impl BrowserWindow {
                 cx,
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.session_manager_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.session_manager_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -365,11 +395,16 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.voice_audio_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.voice_audio_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -378,7 +413,7 @@ impl BrowserWindow {
     }
 
     pub(super) fn refresh_permission_prompt_popup(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if let Some(prev) = self.permission_popup.take() {
+        if let Some(prev) = self.popups.permission_popup.take() {
             close_popup_window(prev.any_handle(), cx);
         }
         let Some(front) = self.permission_queue.current().cloned() else {
@@ -413,11 +448,16 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.permission_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.permission_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -444,17 +484,17 @@ impl BrowserWindow {
                 }
             }
             TextInputEvent::MoveUp => {
-                if let Some(popup) = self.suggestion_popup.as_ref() {
+                if let Some(popup) = self.popups.suggestion_popup.as_ref() {
                     let _ = popup.handle.update(cx, |view, _, cx| view.move_selection(-1, cx));
                 }
             }
             TextInputEvent::MoveDown => {
-                if let Some(popup) = self.suggestion_popup.as_ref() {
+                if let Some(popup) = self.popups.suggestion_popup.as_ref() {
                     let _ = popup.handle.update(cx, |view, _, cx| view.move_selection(1, cx));
                 }
             }
             TextInputEvent::Submit(text) => {
-                let selected_target = self.suggestion_popup.as_ref().and_then(|p| {
+                let selected_target = self.popups.suggestion_popup.as_ref().and_then(|p| {
                     p.handle
                         .read_with(cx, |v, _| v.selected_suggestion().cloned())
                         .ok()
@@ -678,7 +718,7 @@ impl BrowserWindow {
             (popup_logical_h * scale).round() as i32,
         );
 
-        if let Some(existing) = self.suggestion_popup.as_mut() {
+        if let Some(existing) = self.popups.suggestion_popup.as_mut() {
             let _ = existing.handle.update(cx, |view, _, cx| {
                 view.set_suggestions(suggestions, cx);
             });
@@ -709,11 +749,19 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
+        let expected_suggestion_gen = self.popups.suggestion_gen;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.suggestion_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen
+                        && this.popups.suggestion_gen == expected_suggestion_gen
+                    {
+                        if let Some(prev) = this.popups.suggestion_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -722,7 +770,8 @@ impl BrowserWindow {
     }
 
     pub(super) fn close_suggestion_popup(&mut self, cx: &mut Context<Self>) {
-        if let Some(hosted) = self.suggestion_popup.take() {
+        self.popups.next_suggestion_gen();
+        if let Some(hosted) = self.popups.suggestion_popup.take() {
             close_popup_window(hosted.any_handle(), cx);
         }
     }
@@ -789,11 +838,16 @@ impl BrowserWindow {
                 )
             },
         );
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.command_palette.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.command_palette.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -805,7 +859,7 @@ impl BrowserWindow {
         if let Some(snapshot) = self.mru_snapshot.as_mut() {
             snapshot.move_selection(if reverse { -1 } else { 1 });
             let cloned = snapshot.clone();
-            if let Some(popup) = self.mru_popup.as_ref() {
+            if let Some(popup) = self.popups.mru_popup.as_ref() {
                 let _ = popup
                     .handle
                     .update(cx, |v, _, cx| v.update_snapshot(cloned, cx));
@@ -861,11 +915,16 @@ impl BrowserWindow {
                 )
             },
         );
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.mru_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.mru_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -882,7 +941,7 @@ impl BrowserWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(prev) = self.context_menu.take() {
+        if let Some(prev) = self.popups.context_menu.take() {
             close_popup_window(prev.any_handle(), cx);
         }
         let Some(main_hwnd) = self.main_hwnd else {
@@ -913,11 +972,16 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.context_menu.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen {
+                        if let Some(prev) = this.popups.context_menu.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
                 });
             }
@@ -926,24 +990,13 @@ impl BrowserWindow {
     }
 
     pub(super) fn has_any_popup_open(&self) -> bool {
-        self.suggestion_popup.is_some()
-            || self.command_palette.is_some()
-            || self.mru_popup.is_some()
-            || self.context_menu.is_some()
-            || self.download_toast.is_some()
-            || self.downloads_manager.is_some()
-            || self.extensions_manager.is_some()
-            || self.site_info_popover.is_some()
-            || self.saved_items_popup.is_some()
-            || self.session_manager_popup.is_some()
-            || self.voice_audio_popup.is_some()
-            || self.permission_popup.is_some()
-            || self.zoom_popup.is_some()
+        self.popups.has_any_open()
     }
 
     pub(super) fn close_zoom_popup(&mut self, cx: &mut Context<Self>) {
-        self.zoom_popup_auto_close_at = None;
-        if let Some(p) = self.zoom_popup.take() {
+        self.popups.next_zoom_gen();
+        self.popups.zoom_popup_auto_close_at = None;
+        if let Some(p) = self.popups.zoom_popup.take() {
             close_popup_window(p.any_handle(), cx);
         }
     }
@@ -956,13 +1009,13 @@ impl BrowserWindow {
         cx: &mut Context<Self>,
     ) {
         let zoom_factor = self.active_tab_zoom_factor();
-        self.zoom_popup_auto_close_at = if auto_dismiss {
+        self.popups.zoom_popup_auto_close_at = if auto_dismiss {
             Some(Instant::now() + Duration::from_millis(2_500))
         } else {
             None
         };
 
-        if let Some(hosted) = self.zoom_popup.as_ref() {
+        if let Some(hosted) = self.popups.zoom_popup.as_ref() {
             let _ = hosted.handle.update(cx, |view, _win, cx| {
                 view.update_zoom(zoom_factor, cx);
             });
@@ -1004,18 +1057,31 @@ impl BrowserWindow {
                 }),
             )
         });
+        let expected_gen = self.popups.generation;
+        let expected_zoom_gen = self.popups.zoom_gen;
         cx.spawn(async move |weak, cx| {
             if let Ok(hosted) = task.await {
-                let _ = hosted.handle.update(cx, |_view, win, cx| {
-                    win.refresh();
-                    cx.notify();
-                });
+                let handle = hosted.handle;
+                let mut keep = false;
                 let _ = weak.update(cx, |this, cx| {
-                    if let Some(prev) = this.zoom_popup.replace(hosted) {
-                        close_popup_window(prev.any_handle(), cx);
+                    if this.popups.generation == expected_gen
+                        && this.popups.zoom_gen == expected_zoom_gen
+                    {
+                        keep = true;
+                        if let Some(prev) = this.popups.zoom_popup.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                        cx.notify();
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
                     }
-                    cx.notify();
                 });
+                if keep {
+                    let _ = handle.update(cx, |_view, win, cx| {
+                        win.refresh();
+                        cx.notify();
+                    });
+                }
             }
         })
         .detach();
@@ -1043,7 +1109,8 @@ impl BrowserWindow {
         }
         self.last_saved_placement = Some(placement.clone());
         self.state.window_placement = Some(placement);
-        if let Some(store) = self.state_store.as_ref() {
+        if let Some(store) = self.state_store.as_ref()
+            && let Ok(store) = store.lock() {
             let _ = store.queue_save(self.state.clone());
         }
     }
@@ -1051,7 +1118,8 @@ impl BrowserWindow {
     pub(super) fn flush_state_on_close(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.close_all_popups(cx);
         self.capture_and_store_window_placement(window);
-        if let Some(store) = self.state_store.as_ref() {
+        if let Some(store) = self.state_store.as_ref()
+            && let Ok(store) = store.lock() {
             let _ = store.queue_save(self.state.clone());
             let _ = store.flush();
         }
@@ -1078,42 +1146,8 @@ impl BrowserWindow {
     }
 
     pub(super) fn close_all_popups(&mut self, cx: &mut Context<Self>) {
-        self.close_suggestion_popup(cx);
-        self.close_zoom_popup(cx);
-        if let Some(p) = self.command_palette.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.mru_popup.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
+        self.popups.close_all(cx);
         self.mru_snapshot = None;
-        if let Some(p) = self.context_menu.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.download_toast.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.downloads_manager.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.extensions_manager.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.site_info_popover.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.saved_items_popup.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.session_manager_popup.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.voice_audio_popup.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
-        if let Some(p) = self.permission_popup.take() {
-            close_popup_window(p.any_handle(), cx);
-        }
     }
 
     pub(super) fn open_find_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {

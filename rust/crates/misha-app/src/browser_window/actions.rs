@@ -142,7 +142,7 @@ impl BrowserWindow {
                     self.open_site_info_popover(x_px, y_px, window, cx);
                 }
                 ToolbarAction::ToggleZoomPopup { x_px, .. } => {
-                    if self.zoom_popup.is_some() {
+                    if self.popups.zoom_popup.is_some() {
                         self.close_zoom_popup(cx);
                     } else {
                         self.open_or_update_zoom_popup(Some(x_px), false, window, cx);
@@ -461,7 +461,7 @@ impl BrowserWindow {
                 }
                 DownloadUiAction::DismissHighRisk(id) => {
                     self.downloads.retain(|d| d.id != id);
-                    if let Some(p) = self.download_toast.take() {
+                    if let Some(p) = self.popups.download_toast.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -511,10 +511,10 @@ impl BrowserWindow {
                         .retain(|d| d.state == DownloadState::InProgress);
                 }
                 DownloadUiAction::Close => {
-                    if let Some(p) = self.download_toast.take() {
+                    if let Some(p) = self.popups.download_toast.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
-                    if let Some(p) = self.downloads_manager.take() {
+                    if let Some(p) = self.popups.downloads_manager.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -538,11 +538,11 @@ impl BrowserWindow {
                         }
                         for tab in &mut self.tabs {
                             if let Some(ctrl) = tab.controller.as_mut() {
-                                let _ = ctrl.set_browser_extension_enabled(&id, enabled);
+                                let _ = ctrl.begin_set_browser_extension_enabled(&id, enabled);
                                 break;
                             }
                         }
-                        if self.extensions_manager.is_some() {
+                        if self.popups.extensions_manager.is_some() {
                             self.open_extensions_manager(window, cx);
                         }
                     }
@@ -553,13 +553,22 @@ impl BrowserWindow {
                         if let Some(store) = self.extension_store.as_ref() {
                             let _ = store.forget_installed(&id);
                         }
+                        for tab in &mut self.tabs {
+                            if let Some(ctrl) = tab.controller.as_mut() {
+                                let _ = ctrl.begin_remove_browser_extension(&id);
+                                break;
+                            }
+                        }
+                        if self.popups.extensions_manager.is_some() {
+                            self.open_extensions_manager(window, cx);
+                        }
                     }
                 }
                 ExtensionsUiAction::InstallFromCwsInput(input) => {
                     if !self.config.is_private
                         && let Some(ext_id) = parse_chrome_web_store_extension_id(Some(&input))
                     {
-                        if let Some(p) = self.extensions_manager.take() {
+                        if let Some(p) = self.popups.extensions_manager.take() {
                             close_popup_window(p.any_handle(), cx);
                         }
                         let cws_url = format!(
@@ -573,7 +582,7 @@ impl BrowserWindow {
                     self.pending_extension_diff = None;
                 }
                 ExtensionsUiAction::Close => {
-                    if let Some(p) = self.extensions_manager.take() {
+                    if let Some(p) = self.popups.extensions_manager.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -597,7 +606,7 @@ impl BrowserWindow {
                                 break;
                             }
                         }
-                        if self.extensions_manager.is_some() {
+                        if self.popups.extensions_manager.is_some() {
                             self.open_extensions_manager(window, cx);
                         }
                     }
@@ -617,7 +626,8 @@ impl BrowserWindow {
                         self.state.ad_block_exception_hosts.push(host.clone());
                     }
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                     let reduce_motion = self.state.reduce_website_motion_enabled;
@@ -649,7 +659,8 @@ impl BrowserWindow {
                 SiteInfoAction::ToggleMicForHost(host) => {
                     toggle_host_in_list(&mut self.state.allowed_microphone_hosts, &host);
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                     self.refresh_site_info_popover(&host, cx);
@@ -657,7 +668,8 @@ impl BrowserWindow {
                 SiteInfoAction::ToggleCameraForHost(host) => {
                     toggle_host_in_list(&mut self.state.allowed_camera_hosts, &host);
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                     self.refresh_site_info_popover(&host, cx);
@@ -665,26 +677,27 @@ impl BrowserWindow {
                 SiteInfoAction::ToggleNotificationsForHost(host) => {
                     toggle_host_in_list(&mut self.state.allowed_notification_hosts, &host);
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                     self.refresh_site_info_popover(&host, cx);
                 }
                 SiteInfoAction::Close => {
-                    if let Some(p) = self.site_info_popover.take() {
+                    if let Some(p) = self.popups.site_info_popover.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
             },
             DeferredUiAction::SavedItems(act) => match act {
                 SavedItemsAction::OpenInTab(url) => {
-                    if let Some(p) = self.saved_items_popup.take() {
+                    if let Some(p) = self.popups.saved_items_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                     self.navigate_active_tab(&url, window, cx);
                 }
                 SavedItemsAction::OpenInSplitPane(url) => {
-                    if let Some(p) = self.saved_items_popup.take() {
+                    if let Some(p) = self.popups.saved_items_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                     let prev_id = self.active_tab_id;
@@ -710,7 +723,8 @@ impl BrowserWindow {
                         .bookmarks
                         .retain(|b| !b.url.eq_ignore_ascii_case(&url));
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
@@ -719,12 +733,13 @@ impl BrowserWindow {
                         .history
                         .retain(|h| !h.url.eq_ignore_ascii_case(&url));
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
                 SavedItemsAction::Close => {
-                    if let Some(p) = self.saved_items_popup.take() {
+                    if let Some(p) = self.popups.saved_items_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -750,10 +765,11 @@ impl BrowserWindow {
                         .named_sessions
                         .retain(|s| !s.name.eq_ignore_ascii_case(&name));
                     self.state.named_sessions.insert(0, entry);
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
-                    if let Some(p) = self.session_manager_popup.take() {
+                    if let Some(p) = self.popups.session_manager_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -770,7 +786,7 @@ impl BrowserWindow {
                             self.navigate_active_tab(&st.url, window, cx);
                         }
                     }
-                    if let Some(p) = self.session_manager_popup.take() {
+                    if let Some(p) = self.popups.session_manager_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -778,12 +794,13 @@ impl BrowserWindow {
                     self.state
                         .named_sessions
                         .retain(|s| !s.name.eq_ignore_ascii_case(&name));
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
                 SessionManagerAction::Close => {
-                    if let Some(p) = self.session_manager_popup.take() {
+                    if let Some(p) = self.popups.session_manager_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -791,18 +808,20 @@ impl BrowserWindow {
             DeferredUiAction::VoiceAudio(act) => match act {
                 VoiceAudioAction::ToggleHostMuted(host) => {
                     toggle_host_in_list(&mut self.state.muted_hosts, &host);
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
                 VoiceAudioAction::ToggleHostMicrophone(host) => {
                     toggle_host_in_list(&mut self.state.allowed_microphone_hosts, &host);
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
                 VoiceAudioAction::Close => {
-                    if let Some(p) = self.voice_audio_popup.take() {
+                    if let Some(p) = self.popups.voice_audio_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                 }
@@ -819,7 +838,8 @@ impl BrowserWindow {
                         && !host.is_empty()
                     {
                         toggle_host_in_list(&mut self.state.allowed_microphone_hosts, &host);
-                        if let Some(store) = self.state_store.as_ref() {
+                        if let Some(store) = self.state_store.as_ref()
+                            && let Ok(store) = store.lock() {
                             let _ = store.queue_save(self.state.clone());
                         }
                     }
@@ -841,7 +861,8 @@ impl BrowserWindow {
                     let next = providers[(idx + 1) % providers.len()].id;
                     self.state.search_provider_id = next.to_owned();
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
@@ -863,7 +884,8 @@ impl BrowserWindow {
                         }
                     }
                     self.state_revision += 1;
-                    if let Some(store) = self.state_store.as_ref() {
+                    if let Some(store) = self.state_store.as_ref()
+                        && let Ok(store) = store.lock() {
                         let _ = store.queue_save(self.state.clone());
                     }
                 }
@@ -877,14 +899,15 @@ impl BrowserWindow {
                     .dismissed_suggestion_urls
                     .push(sugg.navigation_target);
                 self.state_revision += 1;
-                if let Some(store) = self.state_store.as_ref() {
+                if let Some(store) = self.state_store.as_ref()
+                    && let Ok(store) = store.lock() {
                     let _ = store.queue_save(self.state.clone());
                 }
                 let q = self.omnibox.read(cx).text().to_owned();
                 self.update_suggestions_for_query(&q, window, cx);
             }
             DeferredUiAction::ExecuteCommand(cmd) => {
-                if let Some(p) = self.command_palette.take() {
+                if let Some(p) = self.popups.command_palette.take() {
                     close_popup_window(p.any_handle(), cx);
                 }
                 if let Some(url) = cmd.url {
@@ -907,13 +930,13 @@ impl BrowserWindow {
                 }
             }
             DeferredUiAction::DismissCommandPalette => {
-                if let Some(p) = self.command_palette.take() {
+                if let Some(p) = self.popups.command_palette.take() {
                     close_popup_window(p.any_handle(), cx);
                 }
             }
             DeferredUiAction::MruAction(act) => match act {
                 MruTabSwitcherAction::CommitTab(id) => {
-                    if let Some(p) = self.mru_popup.take() {
+                    if let Some(p) = self.popups.mru_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                     self.mru_snapshot = None;
@@ -923,14 +946,14 @@ impl BrowserWindow {
                     self.open_or_step_mru_switcher(reverse, window, cx);
                 }
                 MruTabSwitcherAction::Cancel => {
-                    if let Some(p) = self.mru_popup.take() {
+                    if let Some(p) = self.popups.mru_popup.take() {
                         close_popup_window(p.any_handle(), cx);
                     }
                     self.mru_snapshot = None;
                 }
             },
             DeferredUiAction::ContextMenu(act) => {
-                if let Some(p) = self.context_menu.take() {
+                if let Some(p) = self.popups.context_menu.take() {
                     close_popup_window(p.any_handle(), cx);
                 }
                 if let ContextMenuAction::Select(id) = act {

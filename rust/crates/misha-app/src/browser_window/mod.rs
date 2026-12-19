@@ -15,6 +15,7 @@ use gpui::{
 use misha_adblock::{AdBlockEngine, COMPILED_SNAPSHOT_FILE_NAME, CompiledSnapshot};
 use misha_extensions::{ExtensionStore, parse_chrome_web_store_extension_id};
 use misha_layout::{MultiViewLayoutEngine, MultiViewPreset, MultiViewState, Rect};
+use misha_platform_win::RotatingLog;
 use misha_policy::{
     AVAILABLE_SEARCH_PROVIDERS, MAXIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM_ENTRIES, MINIMUM_SITE_ZOOM,
     START_PAGE_URL, SitePreferencePolicy, SiteZoomEntry, format_host_for_display,
@@ -57,14 +58,14 @@ use misha_webview::{
     WebViewProfileMode, map_virtual_key_to_shortcut,
 };
 use misha_webview_win::{
-    PendingWebViewController, PendingWebViewEnvironment, ScrollSnapshot, WinWebViewController,
-    WinWebViewEnvironment,
+    PendingScrollSnapshot, PendingTrySuspend, PendingWebViewController, PendingWebViewEnvironment,
+    ScrollSnapshot, WinWebViewController, WinWebViewEnvironment,
 };
 use windows::Win32::Foundation::HWND;
 
 use crate::phase4_selftest::run_phase4_self_test;
 use crate::popup_host::{
-    HostedPopup, close_popup_window, open_activating_popup, open_non_activating_popup,
+    close_popup_window, open_activating_popup, open_non_activating_popup,
     reposition_non_activating_popup,
 };
 use crate::window_win32::{
@@ -134,6 +135,7 @@ pub fn register_browser_keybindings(cx: &mut App) {
 }
 
 mod actions;
+mod popup_registry;
 mod popups;
 mod render;
 mod selftest_p3;
@@ -144,6 +146,7 @@ mod webview_bridge;
 pub use render::compute_content_physical_rect;
 pub use wake::{IpcWakeSlot, compute_pump_interval_ms};
 
+use popup_registry::PopupRegistry;
 use tabs::TabRecord;
 use wake::{ActionQueue, DeferredUiAction, UiWakeSignal};
 use webview_bridge::{load_adblock_engine, spawn_background_filter_sync};
@@ -161,6 +164,9 @@ pub struct BrowserLaunchConfig {
     pub self_test_phase4_url: Option<String>,
     pub pending_ipc_navigations: Arc<Mutex<VecDeque<Option<String>>>>,
     pub ipc_wake_slot: IpcWakeSlot,
+    pub diagnostics_log: Arc<RotatingLog>,
+    pub preloaded_store: Option<Arc<Mutex<BrowserStateStore>>>,
+    pub preloaded_state: Arc<Mutex<Option<BrowserState>>>,
 }
 
 
@@ -172,7 +178,7 @@ pub struct BrowserWindow {
     config: BrowserLaunchConfig,
     palette: ChromePalette,
     metrics: ChromeMetrics,
-    state_store: Option<BrowserStateStore>,
+    state_store: Option<Arc<Mutex<BrowserStateStore>>>,
     state: BrowserState,
     state_revision: u64,
     suggestion_cache: SuggestionIndexCache,
@@ -202,21 +208,8 @@ pub struct BrowserWindow {
     omnibox: Entity<TextInput>,
     start_search: Entity<TextInput>,
     find_input: Entity<TextInput>,
-    suggestion_popup: Option<HostedPopup<AddressSuggestionPopupView>>,
-    command_palette: Option<HostedPopup<CommandPaletteView>>,
-    mru_popup: Option<HostedPopup<MruTabSwitcherView>>,
+    popups: PopupRegistry,
     mru_snapshot: Option<MruSwitcherSnapshot<i32>>,
-    context_menu: Option<HostedPopup<ContextMenuView>>,
-    download_toast: Option<HostedPopup<DownloadToastView>>,
-    downloads_manager: Option<HostedPopup<DownloadsManagerView>>,
-    extensions_manager: Option<HostedPopup<ExtensionsManagerView>>,
-    site_info_popover: Option<HostedPopup<SiteInfoPopover>>,
-    saved_items_popup: Option<HostedPopup<SavedItemsView>>,
-    session_manager_popup: Option<HostedPopup<SessionManagerView>>,
-    voice_audio_popup: Option<HostedPopup<VoiceAudioSettingsView>>,
-    permission_popup: Option<HostedPopup<PermissionPromptView>>,
-    zoom_popup: Option<HostedPopup<ZoomPopupView>>,
-    zoom_popup_auto_close_at: Option<Instant>,
     action_queue: Arc<ActionQueue>,
     on_tab_strip_action: Arc<dyn Fn(TabStripAction)>,
     on_toolbar_action: Arc<dyn Fn(ToolbarAction)>,
@@ -256,15 +249,24 @@ impl BrowserWindow {
         let palette = resolve_active_palette(config.is_private);
         let metrics = ChromeMetrics::default();
 
-        let mut state_store = if config.is_private {
-            None
+        let (state_store, state) = if config.is_private {
+            (None, BrowserState::default())
+        } else if let Some(shared_store) = config.preloaded_store.clone() {
+            let loaded = config
+                .preloaded_state
+                .lock()
+                .ok()
+                .and_then(|mut g| g.take())
+                .unwrap_or_default();
+            (Some(shared_store), loaded)
         } else {
-            BrowserStateStore::new(&config.app_folder).ok()
+            let mut store = BrowserStateStore::new(&config.app_folder).ok();
+            let loaded = store
+                .as_mut()
+                .map(BrowserStateStore::load)
+                .unwrap_or_default();
+            (store.map(|s| Arc::new(Mutex::new(s))), loaded)
         };
-        let state = state_store
-            .as_mut()
-            .map(BrowserStateStore::load)
-            .unwrap_or_default();
 
         let suggestion_cache = SuggestionIndexCache::build_with_revision(&state, 1);
         let adblock_engine = load_adblock_engine(&config.app_folder);
@@ -403,21 +405,8 @@ impl BrowserWindow {
             omnibox,
             start_search,
             find_input,
-            suggestion_popup: None,
-            command_palette: None,
-            mru_popup: None,
+            popups: PopupRegistry::default(),
             mru_snapshot: None,
-            context_menu: None,
-            download_toast: None,
-            downloads_manager: None,
-            extensions_manager: None,
-            site_info_popover: None,
-            saved_items_popup: None,
-            session_manager_popup: None,
-            voice_audio_popup: None,
-            permission_popup: None,
-            zoom_popup: None,
-            zoom_popup_auto_close_at: None,
             action_queue,
             on_tab_strip_action,
             on_toolbar_action,
@@ -560,7 +549,7 @@ impl BrowserWindow {
                         .await;
                     let closed = weak
                         .update_in(cx, |this, _, _| {
-                            this.tabs.len() == 1 && this.suggestion_popup.is_none()
+                            this.tabs.len() == 1 && this.popups.suggestion_popup.is_none()
                         })
                         .unwrap_or(true);
                     if closed {

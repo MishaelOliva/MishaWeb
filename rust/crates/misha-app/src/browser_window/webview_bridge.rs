@@ -30,6 +30,10 @@ impl BrowserWindow {
         self.pending_webview_env.is_some()
             || !self.pending_controllers.is_empty()
             || !self.pending_navigations.is_empty()
+            || self
+                .tabs
+                .iter()
+                .any(|t| t.pending_scroll_capture.is_some() || t.pending_suspend.is_some())
     }
 
     pub(super) fn current_pump_interval_ms(&self) -> u64 {
@@ -40,8 +44,8 @@ impl BrowserWindow {
             .iter()
             .any(|d| d.state == DownloadState::InProgress);
         let drag_active = self.dragging_splitter.is_some();
-        let mru_open = self.mru_popup.is_some();
-        let toast_open = self.download_toast.is_some();
+        let mru_open = self.popups.mru_popup.is_some();
+        let toast_open = self.popups.download_toast.is_some();
         compute_pump_interval_ms(
             is_min,
             any_loading,
@@ -77,11 +81,11 @@ impl BrowserWindow {
     }
 
     pub(crate) fn download_toast_hwnd(&self) -> Option<HWND> {
-        self.download_toast.as_ref().and_then(|p| p.hwnd)
+        self.popups.download_toast.as_ref().and_then(|p| p.hwnd)
     }
 
     pub(crate) fn download_toast_rect(&self) -> Option<PhysicalRect> {
-        self.download_toast.as_ref().map(|p| p.clamped_screen_rect)
+        self.popups.download_toast.as_ref().map(|p| p.clamped_screen_rect)
     }
 
     pub(crate) fn rejects_extension_install_in_private_mode(&self) -> bool {
@@ -151,7 +155,10 @@ impl BrowserWindow {
                     dirty = true;
                 }
                 Err(err) => {
-                    eprintln!("[misha-app] WebView2 environment creation failed: {err}");
+                    let msg = format!("WebView2 environment creation failed: {err}");
+                    let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                    #[cfg(debug_assertions)]
+                    eprintln!("[misha-app] {msg}");
                     for (tab_id, _) in self.pending_navigations.drain(..) {
                         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                             tab.is_loading = false;
@@ -203,7 +210,10 @@ impl BrowserWindow {
                         dirty = true;
                     }
                     Err(err) => {
-                        eprintln!("[misha-app] WebView2 controller start failed: {err}");
+                        let msg = format!("WebView2 controller start failed: {err}");
+                        let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                        #[cfg(debug_assertions)]
+                        eprintln!("[misha-app] {msg}");
                         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                             tab.is_loading = false;
                             tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
@@ -273,7 +283,10 @@ impl BrowserWindow {
                             dirty = true;
                         }
                         Err(err) => {
-                            eprintln!("[misha-app] WebView2 controller creation failed: {err}");
+                            let msg = format!("WebView2 controller creation failed: {err}");
+                            let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                            #[cfg(debug_assertions)]
+                            eprintln!("[misha-app] {msg}");
                             if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                                 tab.is_loading = false;
                                 tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
@@ -398,7 +411,10 @@ impl BrowserWindow {
         let Some(ctrl) = tab.controller.as_mut() else {
             return false;
         };
-        if ctrl.execute_script(READER_MODE_TOGGLE_SCRIPT).is_ok() {
+        if ctrl
+            .execute_script_fire_and_forget(READER_MODE_TOGGLE_SCRIPT)
+            .is_ok()
+        {
             tab.is_reader_mode = !tab.is_reader_mode;
             cx.notify();
             true
@@ -592,6 +608,9 @@ impl BrowserWindow {
         if self.run_tab_lifecycle_sweep() {
             dirty = true;
         }
+        if self.poll_pending_tab_lifecycle() {
+            dirty = true;
+        }
 
         // 0c. Lazily pre-warm 1 standby WebView2 controller 2 s after a web navigation completes
         // when at least 1 live controller exists, memory load < 80%, and no navigation is active.
@@ -627,8 +646,8 @@ impl BrowserWindow {
         }
 
         // 1. Auto-hide completed DownloadToast after 5000 ms (pauses while hovered).
-        if self.download_toast.is_some() && self.toast_timer.should_hide(Instant::now()) {
-            if let Some(p) = self.download_toast.take() {
+        if self.popups.download_toast.is_some() && self.toast_timer.should_hide(Instant::now()) {
+            if let Some(p) = self.popups.download_toast.take() {
                 close_popup_window(p.any_handle(), cx);
             }
             dirty = true;
@@ -652,12 +671,12 @@ impl BrowserWindow {
         }
 
         // 3. MRU Ctrl-key release fallback (`GetAsyncKeyState(VK_CONTROL)`).
-        if self.mru_popup.is_some() && !is_ctrl_key_down() {
+        if self.popups.mru_popup.is_some() && !is_ctrl_key_down() {
             let selected = self
                 .mru_snapshot
                 .as_ref()
                 .and_then(|s| s.selected().copied());
-            if let Some(p) = self.mru_popup.take() {
+            if let Some(p) = self.popups.mru_popup.take() {
                 close_popup_window(p.any_handle(), cx);
             }
             self.mru_snapshot = None;
@@ -678,7 +697,7 @@ impl BrowserWindow {
         let mut new_omnibox_url: Option<String> = None;
 
         // Auto-dismiss floating Zoom Popup when keyboard/wheel timer expires.
-        if let Some(deadline) = self.zoom_popup_auto_close_at
+        if let Some(deadline) = self.popups.zoom_popup_auto_close_at
             && Instant::now() >= deadline
         {
             self.close_zoom_popup(cx);
@@ -857,7 +876,8 @@ impl BrowserWindow {
             }
             if history_changed {
                 self.state_revision += 1;
-                if let Some(store) = self.state_store.as_ref() {
+                if let Some(store) = self.state_store.as_ref()
+                    && let Ok(store) = store.lock() {
                     let _ = store.queue_save(self.state.clone());
                 }
             }

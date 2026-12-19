@@ -6,6 +6,7 @@
 //! must only be invoked from background threads, never the GPUI UI thread.
 
 use std::ffi::c_void;
+use std::sync::OnceLock;
 
 use jiff::Timestamp;
 use jiff::fmt::rfc2822;
@@ -29,6 +30,40 @@ use windows::Win32::Networking::WinHttp::{
 use windows::core::PCWSTR;
 
 const USER_AGENT: &str = "MishaWeb/3.0 (Windows NT 10.0; Win64; x64)";
+
+struct SharedWinHttpSession(*mut c_void);
+// SAFETY: A WinHTTP session handle (`WinHttpOpen`) is explicitly thread-safe for concurrent
+// `WinHttpConnect` / `WinHttpOpenRequest` calls across background threads per Microsoft WinHTTP docs.
+unsafe impl Send for SharedWinHttpSession {}
+// SAFETY: Same as `Send` above; the session handle is never mutated or closed while shared.
+unsafe impl Sync for SharedWinHttpSession {}
+
+fn shared_session() -> Result<*mut c_void, RawHttpError> {
+    static SESSION: OnceLock<Option<SharedWinHttpSession>> = OnceLock::new();
+    let entry = SESSION.get_or_init(|| {
+        let agent_w = to_wide_null(USER_AGENT);
+        // SAFETY: Opens a process-wide WinHTTP session handle retained for the lifetime of the process
+        // to preserve TCP keep-alive, TLS session, and proxy caches.
+        let raw = unsafe {
+            WinHttpOpen(
+                PCWSTR(agent_w.as_ptr()),
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                0,
+            )
+        };
+        if raw.is_null() {
+            None
+        } else {
+            Some(SharedWinHttpSession(raw))
+        }
+    });
+    entry
+        .as_ref()
+        .map(|s| s.0)
+        .ok_or_else(|| RawHttpError::Transport("WinHttpOpen failed".to_owned()))
+}
 
 struct WinHttpHandle(*mut c_void);
 
@@ -172,29 +207,15 @@ fn execute_single_get(
         path_and_query.push_str(q);
     }
 
-    let agent_w = to_wide_null(USER_AGENT);
     let host_w = to_wide_null(host);
     let verb_w = to_wide_null("GET");
     let path_w = to_wide_null(&path_and_query);
 
-    // SAFETY: Standard WinHTTP handle lifecycle with RAII `WinHttpHandle` cleanup.
-    let session = WinHttpHandle::new(unsafe {
-        WinHttpOpen(
-            PCWSTR(agent_w.as_ptr()),
-            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            0,
-        )
-    })
-    .ok_or_else(|| RawHttpError::Transport("WinHttpOpen failed".to_owned()))?;
+    let session_raw = shared_session()?;
 
-    let _ = unsafe {
-        WinHttpSetTimeouts(session.raw(), timeout_ms, timeout_ms, timeout_ms, timeout_ms)
-    };
-
+    // SAFETY: `session_raw` is a valid process-wide WinHTTP session handle; `connect` is owned by `WinHttpHandle`.
     let connect = WinHttpHandle::new(unsafe {
-        WinHttpConnect(session.raw(), PCWSTR(host_w.as_ptr()), port, 0)
+        WinHttpConnect(session_raw, PCWSTR(host_w.as_ptr()), port, 0)
     })
     .ok_or_else(|| RawHttpError::Transport("WinHttpConnect failed".to_owned()))?;
 
@@ -215,6 +236,12 @@ fn execute_single_get(
         )
     })
     .ok_or_else(|| RawHttpError::Transport("WinHttpOpenRequest failed".to_owned()))?;
+
+    // Set per-request timeouts on the request handle so concurrent callers don't clobber the shared session.
+    // SAFETY: `request.raw()` is a valid WinHTTP request handle owned by `WinHttpHandle`.
+    let _ = unsafe {
+        WinHttpSetTimeouts(request.raw(), timeout_ms, timeout_ms, timeout_ms, timeout_ms)
+    };
 
     // Disable automatic redirects so caller validates every redirect hop.
     let disable_redirects = WINHTTP_DISABLE_REDIRECTS.to_ne_bytes();
