@@ -22,8 +22,8 @@ use misha_policy::{
     resolve_address_with_provider,
 };
 use misha_state::{
-    BrowserState, BrowserStateStore, HistoryEntry, SavedSessionEntry, SavedSessionTab,
-    SavedWindowPlacement,
+    BrowserState, BrowserStateStore, HistoryEntry, SavedMultiViewLayout, SavedSessionEntry,
+    SavedSessionTab, SavedWindowPlacement,
 };
 use misha_suggest::{
     AddressSuggestion, CommandCandidate, CommandSource, DEFAULT_RESULT_LIMIT, OpenTabCandidate,
@@ -295,12 +295,100 @@ impl BrowserWindow {
             cx.subscribe_in(&find_input, window, Self::on_find_input_event),
         ];
 
-        let first_tab = TabRecord::new_start_tab(1);
-        let mut mru_model = MruTabModel::new();
-        mru_model.observe_activation(1);
+        let allow_session_restore = !config.is_private
+            && config.self_test_url.is_none()
+            && config.self_test_phase4_url.is_none();
+        let restored_any_tabs = allow_session_restore && !state.open_tabs.is_empty();
 
-        let mut multi_view = MultiViewState::new();
-        multi_view.set_single(1);
+        let (tabs, active_tab_id, next_tab_id, mru_model, multi_view) = if restored_any_tabs {
+            let pinned_count = state.pinned_open_tab_count.max(0) as usize;
+            let mut restored_tabs: Vec<TabRecord> = Vec::with_capacity(state.open_tabs.len());
+            for (idx, url) in state.open_tabs.iter().enumerate() {
+                let tab_id = i32::try_from(idx + 1).unwrap_or(i32::MAX);
+                let title = state
+                    .history
+                    .iter()
+                    .find(|h| h.url.eq_ignore_ascii_case(url) && !h.title.trim().is_empty())
+                    .map(|h| h.title.clone())
+                    .or_else(|| {
+                        state
+                            .bookmarks
+                            .iter()
+                            .find(|b| b.url.eq_ignore_ascii_case(url) && !b.title.trim().is_empty())
+                            .map(|b| b.title.clone())
+                    })
+                    .unwrap_or_default();
+                let zoom = SitePreferencePolicy::get_zoom(&state.site_zoom, Some(url));
+                let is_pinned = idx < pinned_count && !url.eq_ignore_ascii_case(START_PAGE_URL);
+                restored_tabs.push(TabRecord::new_restored_tab(
+                    tab_id,
+                    url.clone(),
+                    title,
+                    is_pinned,
+                    zoom,
+                    true,
+                ));
+            }
+
+            let next_id = i32::try_from(restored_tabs.len().saturating_add(1)).unwrap_or(i32::MAX);
+            let active_idx = state
+                .active_tab_index
+                .and_then(|i| usize::try_from(i).ok())
+                .filter(|&i| i < restored_tabs.len())
+                .unwrap_or(0);
+            let mut resolved_active_id = restored_tabs[active_idx].id;
+
+            let mut mv = MultiViewState::new();
+            mv.set_single(resolved_active_id);
+            if let Some(saved_mv) = state.multi_view_layout.as_ref()
+                && saved_mv.pane_tab_indices.len() >= 2
+            {
+                let pane_ids: Vec<i32> = saved_mv
+                    .pane_tab_indices
+                    .iter()
+                    .filter_map(|&idx| usize::try_from(idx).ok())
+                    .filter_map(|idx| restored_tabs.get(idx).map(|t| t.id))
+                    .collect();
+                if pane_ids.len() >= 2
+                    && let Some(preset) = MultiViewPreset::from_pane_count(pane_ids.len())
+                {
+                    mv.apply_preset(preset, &pane_ids);
+                    mv.focus_pane(saved_mv.focused_pane_index.max(0) as usize);
+                    mv.set_split_ratios(
+                        Some(saved_mv.horizontal_ratio),
+                        Some(saved_mv.vertical_ratio),
+                    );
+                    let focused_id = mv.focused_tab_id();
+                    if restored_tabs.iter().any(|t| t.id == focused_id) {
+                        resolved_active_id = focused_id;
+                    }
+                }
+            }
+
+            let mut mru = MruTabModel::new();
+            for tab in &restored_tabs {
+                if tab.id != resolved_active_id {
+                    mru.observe_activation(tab.id);
+                }
+            }
+            mru.observe_activation(resolved_active_id);
+
+            let visible_ids: Vec<i32> = mv.visible_tab_ids().to_vec();
+            for tab in &mut restored_tabs {
+                if visible_ids.contains(&tab.id) {
+                    tab.is_sleeping = false;
+                }
+            }
+
+            (restored_tabs, resolved_active_id, next_id, mru, mv)
+        } else {
+            let first_tab = TabRecord::new_start_tab(1);
+            let mut mru = MruTabModel::new();
+            mru.observe_activation(1);
+            let mut mv = MultiViewState::new();
+            mv.set_single(1);
+            (vec![first_tab], 1, 2, mru, mv)
+        };
 
         let wake_signal = UiWakeSignal::new();
         let wake_ui: Arc<dyn Fn() + Send + Sync> = {
@@ -394,9 +482,9 @@ impl BrowserWindow {
             pending_extension_list: None,
             pending_controllers: Vec::new(),
             pending_navigations: Vec::new(),
-            tabs: vec![first_tab],
-            active_tab_id: 1,
-            next_tab_id: 2,
+            tabs,
+            active_tab_id,
+            next_tab_id,
             mru_model,
             favicons: FaviconLruCache::default(),
             backdrop_lease: BackdropLease::new(),
@@ -449,10 +537,44 @@ impl BrowserWindow {
             true
         });
 
+        if restored_any_tabs {
+            let to_wake: Vec<(i32, String)> = {
+                let visible_ids: Vec<i32> = this.multi_view.visible_tab_ids().to_vec();
+                this.tabs
+                    .iter()
+                    .filter(|t| {
+                        (t.id == this.active_tab_id || visible_ids.contains(&t.id))
+                            && !t.is_start_page()
+                    })
+                    .map(|t| (t.id, t.url.clone()))
+                    .collect()
+            };
+            for (tab_id, url) in to_wake {
+                if let Some(tab) = this.tabs.iter_mut().find(|t| t.id == tab_id) {
+                    tab.is_loading = true;
+                }
+                this.ensure_controller_for_tab(tab_id, &url, window, cx);
+            }
+            let active_is_start = this.active_tab().is_some_and(TabRecord::is_start_page);
+            if active_is_start {
+                this.omnibox.update(cx, |o, cx| o.set_text("", cx));
+            } else {
+                this.backdrop_lease.release();
+                let active_url = this
+                    .active_tab()
+                    .map(|t| t.url.clone())
+                    .unwrap_or_default();
+                this.omnibox.update(cx, |o, cx| o.set_text(active_url, cx));
+            }
+        }
+
         if let Some(url) = config.initial_url.clone()
             && config.self_test_url.is_none()
             && config.self_test_phase4_url.is_none()
         {
+            if restored_any_tabs {
+                this.create_new_tab(window, cx);
+            }
             this.navigate_active_tab(&url, window, cx);
         }
 

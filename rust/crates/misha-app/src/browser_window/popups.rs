@@ -1118,6 +1118,7 @@ impl BrowserWindow {
     pub(super) fn flush_state_on_close(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.close_all_popups(cx);
         self.capture_and_store_window_placement(window);
+        self.sync_open_tabs_to_state();
         if let Some(store) = self.state_store.as_ref()
             && let Ok(store) = store.lock() {
             let _ = store.queue_save(self.state.clone());

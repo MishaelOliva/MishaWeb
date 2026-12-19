@@ -59,6 +59,60 @@ impl TabRecord {
         }
     }
 
+    pub(super) fn new_restored_tab(
+        id: i32,
+        url: String,
+        title: String,
+        is_pinned: bool,
+        zoom_factor: f64,
+        is_lazy_sleeping: bool,
+    ) -> Self {
+        if url.eq_ignore_ascii_case(START_PAGE_URL) {
+            return Self::new_start_tab(id);
+        }
+        let display_title = if !title.trim().is_empty() {
+            title
+        } else {
+            let host = format_host_for_display(Some(&url), 32);
+            if host.is_empty() {
+                "New Tab".to_owned()
+            } else {
+                host
+            }
+        };
+        let host_monogram = Self::compute_host_monogram(&url);
+        let zoom_factor = if zoom_factor.is_finite() {
+            zoom_factor.clamp(MINIMUM_SITE_ZOOM, MAXIMUM_SITE_ZOOM)
+        } else {
+            1.0
+        };
+        Self {
+            id,
+            title: SharedString::from(display_title),
+            url,
+            host_monogram,
+            is_pinned,
+            is_loading: false,
+            is_audible: false,
+            is_muted: false,
+            is_sleeping: is_lazy_sleeping,
+            crashed_reason: None,
+            is_reader_mode: false,
+            can_go_back: false,
+            can_go_forward: false,
+            favicon_key: None,
+            last_active_utc_ns: Some(current_utc_ns()),
+            consecutive_suspend_failures: 0,
+            scroll_snapshot: None,
+            pending_scroll_restore: None,
+            pending_scroll_capture: None,
+            pending_suspend: None,
+            zoom_factor,
+            low_memory_hint: false,
+            controller: None,
+        }
+    }
+
     pub(super) fn is_start_page(&self) -> bool {
         self.url.eq_ignore_ascii_case(START_PAGE_URL)
     }
@@ -107,6 +161,90 @@ impl BrowserWindow {
         self.tabs.iter().filter(|t| t.controller.is_some()).count()
     }
 
+    pub(super) fn sync_open_tabs_to_state(&mut self) -> bool {
+        if self.config.is_private
+            || self.config.self_test_url.is_some()
+            || self.config.self_test_phase4_url.is_some()
+        {
+            return false;
+        }
+
+        let mut pinned_entries: Vec<(i32, String)> = Vec::new();
+        let mut unpinned_entries: Vec<(i32, String)> = Vec::new();
+        for tab in &self.tabs {
+            if tab.is_pinned && !tab.is_start_page() {
+                pinned_entries.push((tab.id, tab.url.clone()));
+            } else {
+                unpinned_entries.push((tab.id, tab.url.clone()));
+            }
+        }
+        let pinned_open_tab_count = i32::try_from(pinned_entries.len()).unwrap_or(i32::MAX);
+        pinned_entries.extend(unpinned_entries);
+        let ordered = pinned_entries;
+
+        let open_tabs: Vec<String> = ordered.iter().map(|(_, url)| url.clone()).collect();
+        let active_tab_index = ordered
+            .iter()
+            .position(|(id, _)| *id == self.active_tab_id)
+            .and_then(|idx| i32::try_from(idx).ok());
+
+        let multi_view_layout = if self.multi_view.is_multi_view_active() {
+            let pane_tab_indices: Vec<i32> = self
+                .multi_view
+                .visible_tab_ids()
+                .iter()
+                .filter_map(|tab_id| {
+                    ordered
+                        .iter()
+                        .position(|(id, _)| id == tab_id)
+                        .and_then(|idx| i32::try_from(idx).ok())
+                })
+                .collect();
+            if pane_tab_indices.len() >= 2 {
+                let preset_name = match pane_tab_indices.len() {
+                    2 => "Split",
+                    3 => "Tri",
+                    _ => "Quad",
+                };
+                Some(SavedMultiViewLayout::new(
+                    preset_name,
+                    pane_tab_indices,
+                    i32::try_from(self.multi_view.focused_pane_index()).unwrap_or(0),
+                    self.multi_view.horizontal_split_ratio(),
+                    self.multi_view.vertical_split_ratio(),
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if self.state.open_tabs == open_tabs
+            && self.state.active_tab_index == active_tab_index
+            && self.state.pinned_open_tab_count == pinned_open_tab_count
+            && self.state.multi_view_layout == multi_view_layout
+        {
+            return false;
+        }
+
+        self.state.open_tabs = open_tabs;
+        self.state.active_tab_index = active_tab_index;
+        self.state.pinned_open_tab_count = pinned_open_tab_count;
+        self.state.multi_view_layout = multi_view_layout;
+        self.state_revision += 1;
+        true
+    }
+
+    pub(super) fn persist_open_tabs_state(&mut self) {
+        if self.sync_open_tabs_to_state()
+            && let Some(store) = self.state_store.as_ref()
+            && let Ok(store) = store.lock()
+        {
+            let _ = store.queue_save(self.state.clone());
+        }
+    }
+
     pub(crate) fn navigate_active_tab(
         &mut self,
         raw_input: &str,
@@ -135,6 +273,7 @@ impl BrowserWindow {
                 }
             }
             self.omnibox.update(cx, |o, cx| o.set_text("", cx));
+            self.persist_open_tabs_state();
             cx.notify();
             return;
         }
@@ -206,6 +345,7 @@ impl BrowserWindow {
 
         let _ = self.sync_all_pane_bounds(window);
         self.omnibox.update(cx, |o, cx| o.set_text(target_url, cx));
+        self.persist_open_tabs_state();
         cx.notify();
     }
 
@@ -288,10 +428,11 @@ impl BrowserWindow {
             self.omnibox.update(cx, |o, cx| o.set_text(active_url, cx));
         }
         let _ = self.sync_all_pane_bounds(window);
+        self.persist_open_tabs_state();
         cx.notify();
     }
 
-    fn ensure_controller_for_tab(
+    pub(super) fn ensure_controller_for_tab(
         &mut self,
         tab_id: i32,
         target_url: &str,
@@ -600,6 +741,7 @@ impl BrowserWindow {
         self.tabs.push(TabRecord::new_start_tab(id));
         self.activate_tab(id, window, cx);
         self.focus_omnibox_and_select(window, cx);
+        self.persist_open_tabs_state();
     }
 
     pub(super) fn close_tab(&mut self, tab_id: i32, window: &mut Window, cx: &mut Context<Self>) {
@@ -636,6 +778,7 @@ impl BrowserWindow {
                 let _ = self.sync_all_pane_bounds(window);
                 cx.notify();
             }
+            self.persist_open_tabs_state();
         }
     }
 
@@ -777,6 +920,7 @@ impl BrowserWindow {
             self.active_tab_id = focused_id;
         }
         let _ = self.sync_all_pane_bounds(window);
+        self.persist_open_tabs_state();
         cx.notify();
     }
 
@@ -789,12 +933,14 @@ impl BrowserWindow {
     ) {
         self.multi_view.set_split_ratios(horizontal, vertical);
         let _ = self.sync_all_pane_bounds(window);
+        self.persist_open_tabs_state();
         cx.notify();
     }
 
     pub(crate) fn reset_multiview_ratios(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.multi_view.reset_ratios();
         let _ = self.sync_all_pane_bounds(window);
+        self.persist_open_tabs_state();
         cx.notify();
     }
 
@@ -806,6 +952,7 @@ impl BrowserWindow {
         let _ = self.multi_view.toggle_focused_pane_maximized();
         let now_max = self.multi_view.is_focused_pane_maximized();
         let _ = self.sync_all_pane_bounds(window);
+        self.persist_open_tabs_state();
         cx.notify();
         now_max
     }
@@ -818,6 +965,7 @@ impl BrowserWindow {
         let swapped = self.multi_view.swap_focused_pane_with_next();
         if swapped {
             let _ = self.sync_all_pane_bounds(window);
+            self.persist_open_tabs_state();
             cx.notify();
         }
         swapped

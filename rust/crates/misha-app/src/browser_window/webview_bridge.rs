@@ -777,6 +777,7 @@ impl BrowserWindow {
         let mut zoom_changes: Vec<(i32, String, f64)> = Vec::new();
         let active_id = self.active_tab_id;
         let mut new_omnibox_url: Option<String> = None;
+        let mut tabs_url_changed = false;
 
         // Auto-dismiss floating Zoom Popup when keyboard/wheel timer expires.
         if let Some(deadline) = self.popups.zoom_popup_auto_close_at
@@ -834,6 +835,9 @@ impl BrowserWindow {
                             }
                         }
                         WebViewEvent::SourceChanged { uri, .. } => {
+                            if tab.url != uri {
+                                tabs_url_changed = true;
+                            }
                             tab.url = uri.clone();
                             tab.host_monogram = TabRecord::compute_host_monogram(&tab.url);
                             if tab_id == active_id {
@@ -910,6 +914,10 @@ impl BrowserWindow {
             if !omnibox_focused {
                 self.omnibox.update(cx, |o, cx| o.set_text(url, cx));
             }
+        }
+
+        if tabs_url_changed {
+            self.persist_open_tabs_state();
         }
 
         for (tid, url, factor) in zoom_changes {

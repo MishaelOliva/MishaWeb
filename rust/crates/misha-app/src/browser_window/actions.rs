@@ -63,6 +63,7 @@ impl BrowserWindow {
                     if from_index < self.tabs.len() && to_index < self.tabs.len() {
                         let tab = self.tabs.remove(from_index);
                         self.tabs.insert(to_index, tab);
+                        self.persist_open_tabs_state();
                     }
                 }
                 TabStripAction::NewTab => self.create_new_tab(window, cx),
@@ -386,6 +387,7 @@ impl BrowserWindow {
                         } else if !omnibox_focused {
                             self.omnibox.update(cx, |o, cx| o.set_text(url, cx));
                         }
+                        self.persist_open_tabs_state();
                         cx.notify();
                     }
                 }
@@ -408,6 +410,7 @@ impl BrowserWindow {
                 MultiViewAction::ClosePane(idx) => {
                     self.multi_view.close_pane(idx);
                     let _ = self.sync_all_pane_bounds(window);
+                    self.persist_open_tabs_state();
                 }
                 MultiViewAction::WakeSleepingPane(tid)
                 | MultiViewAction::ReloadCrashedPane(tid) => {
@@ -927,6 +930,7 @@ impl BrowserWindow {
                             && let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid)
                         {
                             tab.is_pinned = !tab.is_pinned;
+                            self.persist_open_tabs_state();
                         }
                     } else if let Some(rest) = id.strip_prefix("tab:split:") {
                         if let Ok(tid) = rest.parse::<i32>() {
@@ -941,6 +945,7 @@ impl BrowserWindow {
                             } else {
                                 self.multi_view.add_pane(tid);
                                 let _ = self.sync_all_pane_bounds(window);
+                                self.persist_open_tabs_state();
                             }
                         }
                     } else if let Some(rest) = id.strip_prefix("tab:close:") {
