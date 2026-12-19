@@ -58,9 +58,9 @@ use misha_webview::{
     WebViewProfileMode, map_virtual_key_to_shortcut,
 };
 use misha_webview_win::{
-    PendingExtensionList, PendingNavigationHistory, PendingScrollSnapshot, PendingTrySuspend,
-    PendingWebViewController, PendingWebViewEnvironment, ScrollSnapshot, WinWebViewController,
-    WinWebViewEnvironment,
+    PendingExtensionList, PendingNavigationHistory, PendingNewWindowRequest, PendingScrollSnapshot,
+    PendingTrySuspend, PendingWebViewController, PendingWebViewEnvironment, ScrollSnapshot,
+    WinWebViewController, WinWebViewEnvironment,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -171,6 +171,13 @@ pub struct BrowserLaunchConfig {
 }
 
 
+pub(super) struct PendingTabController {
+    pub(super) tab_id: i32,
+    pub(super) target_url: String,
+    pub(super) pending_ctrl: PendingWebViewController,
+    pub(super) new_window_request: Option<PendingNewWindowRequest>,
+}
+
 /// Root GPUI entity for a MishaWeb browser window.
 pub struct BrowserWindow {
     focus_handle: FocusHandle,
@@ -192,7 +199,7 @@ pub struct BrowserWindow {
     pending_prewarm_controller: Option<PendingWebViewController>,
     pending_history_menu: Option<(PendingNavigationHistory, i32, i32)>,
     pending_extension_list: Option<PendingExtensionList>,
-    pending_controllers: Vec<(i32, String, PendingWebViewController)>,
+    pending_controllers: Vec<PendingTabController>,
     pending_navigations: Vec<(i32, String)>,
     tabs: Vec<TabRecord>,
     active_tab_id: i32,

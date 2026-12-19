@@ -122,6 +122,8 @@ impl BrowserWindow {
         self.pending_prewarm_controller = None;
         self.pending_history_menu = None;
         self.pending_extension_list = None;
+        self.pending_controllers.clear();
+        self.pending_navigations.clear();
         self.close_all_popups(cx);
         for mut ctrl in self.deferred_disposal.drain(..) {
             let _ = ctrl.close();
@@ -177,7 +179,13 @@ impl BrowserWindow {
 
         // 2. Once environment is ready, kick off pending per-tab controller creations
         //    (reusing a standby pre-warmed standard controller immediately when available).
-        let mut completed: Vec<(i32, String, Result<WinWebViewController, String>)> = Vec::new();
+        struct CompletedTabController {
+            tab_id: i32,
+            target_url: String,
+            new_window_request: Option<PendingNewWindowRequest>,
+            result: Result<WinWebViewController, String>,
+        }
+        let mut completed: Vec<CompletedTabController> = Vec::new();
         if let Some(env) = self.webview_env.as_mut()
             && let Some(main_hwnd) = self.main_hwnd
             && !self.pending_navigations.is_empty()
@@ -202,25 +210,34 @@ impl BrowserWindow {
                     }
                     continue;
                 }
-                if self.pending_controllers.iter().any(|(id, _, _)| *id == tab_id) {
-                    if let Some((_, url_slot, _)) =
-                        self.pending_controllers.iter_mut().find(|(id, _, _)| *id == tab_id)
-                    {
-                        *url_slot = target_url;
-                    }
+                if let Some(existing) = self
+                    .pending_controllers
+                    .iter_mut()
+                    .find(|p| p.tab_id == tab_id)
+                {
+                    existing.target_url = target_url;
                     continue;
                 }
                 if profile_mode == WebViewProfileMode::Standard
                     && let Ok(Some(prewarmed)) = env.try_take_prewarmed_controller(main_hwnd)
                 {
-                    completed.push((tab_id, target_url, Ok(prewarmed)));
+                    completed.push(CompletedTabController {
+                        tab_id,
+                        target_url,
+                        new_window_request: None,
+                        result: Ok(prewarmed),
+                    });
                     dirty = true;
                     continue;
                 }
                 match env.begin_create_win_controller_for_hwnd(main_hwnd, profile_mode) {
                     Ok(pending_ctrl) => {
-                        self.pending_controllers
-                            .push((tab_id, target_url, pending_ctrl));
+                        self.pending_controllers.push(PendingTabController {
+                            tab_id,
+                            target_url,
+                            pending_ctrl,
+                            new_window_request: None,
+                        });
                         dirty = true;
                     }
                     Err(err) => {
@@ -242,11 +259,16 @@ impl BrowserWindow {
         if !self.pending_controllers.is_empty() && self.webview_env.is_some() {
             let mut still_pending = Vec::new();
             if let Some(env) = self.webview_env.as_mut() {
-                for (tab_id, target_url, mut pending_ctrl) in self.pending_controllers.drain(..) {
-                    if let Some(res) = pending_ctrl.try_complete(env) {
-                        completed.push((tab_id, target_url, res.map_err(|e| e.to_string())));
+                for mut pending in self.pending_controllers.drain(..) {
+                    if let Some(res) = pending.pending_ctrl.try_complete(env) {
+                        completed.push(CompletedTabController {
+                            tab_id: pending.tab_id,
+                            target_url: pending.target_url,
+                            new_window_request: pending.new_window_request,
+                            result: res.map_err(|e| e.to_string()),
+                        });
                     } else {
-                        still_pending.push((tab_id, target_url, pending_ctrl));
+                        still_pending.push(pending);
                     }
                 }
             }
@@ -266,7 +288,13 @@ impl BrowserWindow {
             let reduce_motion = self.state.reduce_website_motion_enabled;
             let exception_hosts = self.state.ad_block_exception_hosts.clone();
 
-            for (tab_id, target_url, res) in completed {
+            for CompletedTabController {
+                tab_id,
+                target_url,
+                new_window_request,
+                result: res,
+            } in completed
+            {
                 match res {
                     Ok(mut ctrl) => {
                         ctrl.set_event_wake(Arc::clone(&self.wake_ui));
@@ -286,7 +314,13 @@ impl BrowserWindow {
                         let _ = ctrl.set_zoom_factor(saved_zoom);
                         let _ = ctrl.update_bounds(content_rect, scale);
                         let _ = ctrl.set_visible(tab_id == self.active_tab_id);
-                        let _ = ctrl.navigate(&target_url);
+                        // For deferred `NewWindowRequested` popups, attach via `SetNewWindow` and let
+                        // WebView2 load the URL with the live `window.opener` relationship intact.
+                        if let Some(req) = new_window_request {
+                            let _ = req.complete_with_controller(&ctrl);
+                        } else {
+                            let _ = ctrl.navigate(&target_url);
+                        }
                         if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
                             tab.zoom_factor = saved_zoom;
                             tab.controller = Some(ctrl);
@@ -410,6 +444,121 @@ impl BrowserWindow {
                 let _ = ctrl.set_visible(true);
             }
             single_updates
+        }
+    }
+
+    /// Opens a deferred WebView2 `NewWindowRequested` popup inside MishaWeb as a native tab,
+    /// preserving the live `window.opener` / `postMessage` bridge via `SetNewWindow`.
+    fn open_new_window_request_tab(
+        &mut self,
+        req: PendingNewWindowRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let raw_uri = req.uri().to_owned();
+        let display_url = if raw_uri.trim().is_empty() {
+            "about:blank".to_owned()
+        } else {
+            raw_uri
+        };
+
+        let tab_id = self.next_tab_id;
+        self.next_tab_id += 1;
+        let host_label = format_host_for_display(Some(&display_url), 32);
+        let title = if host_label.trim().is_empty() {
+            SharedString::from("New Tab")
+        } else {
+            SharedString::from(host_label)
+        };
+        let mut new_tab = TabRecord::new_start_tab(tab_id);
+        new_tab.title = title;
+        new_tab.set_url(display_url.clone());
+        new_tab.is_loading = true;
+        self.tabs.push(new_tab);
+        self.activate_tab(tab_id, window, cx);
+        self.backdrop_lease.release();
+        if !display_url.eq_ignore_ascii_case("about:blank") {
+            let omnibox_text = display_url.clone();
+            self.omnibox.update(cx, |o, cx| o.set_text(omnibox_text, cx));
+        }
+
+        let Some(main_hwnd) = self.main_hwnd else {
+            return;
+        };
+        let profile_mode = if self.config.is_private {
+            WebViewProfileMode::Private
+        } else {
+            WebViewProfileMode::Standard
+        };
+
+        // Fast path: reuse a pre-warmed standard controller immediately.
+        if profile_mode == WebViewProfileMode::Standard
+            && let Some(env) = self.webview_env.as_mut()
+            && let Ok(Some(mut ctrl)) = env.try_take_prewarmed_controller(main_hwnd)
+        {
+            let content_rect = compute_content_physical_rect(
+                window.bounds(),
+                window.scale_factor(),
+                self.metrics
+                    .top_chrome_height_px(self.find_bar_visible, window.is_fullscreen()),
+            );
+            let scale = window.scale_factor();
+            ctrl.set_event_wake(Arc::clone(&self.wake_ui));
+            let _ = ctrl.configure_adblock(
+                Arc::clone(&self.adblock_engine),
+                self.state.ad_block_enabled,
+                false,
+            );
+            let _ = ctrl.begin_sync_document_start_scripts(
+                Some(&display_url),
+                self.state.reduce_website_motion_enabled,
+                self.state.ad_block_enabled,
+                None,
+                &self.state.ad_block_exception_hosts,
+                &[],
+            );
+            let saved_zoom =
+                SitePreferencePolicy::get_zoom(&self.state.site_zoom, Some(&display_url));
+            let _ = ctrl.set_zoom_factor(saved_zoom);
+            let _ = ctrl.update_bounds(content_rect, scale);
+            let _ = ctrl.set_visible(tab_id == self.active_tab_id);
+            let _ = req.complete_with_controller(&ctrl);
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                tab.zoom_factor = saved_zoom;
+                tab.controller = Some(ctrl);
+            } else {
+                self.deferred_disposal.push(ctrl);
+            }
+            let _ = self.sync_all_pane_bounds(window);
+            cx.notify();
+            return;
+        }
+
+        // Async path: start a new controller sharing the existing WebView2 environment.
+        let Some(env) = self.webview_env.as_ref() else {
+            return;
+        };
+        match env.begin_create_win_controller_for_hwnd(main_hwnd, profile_mode) {
+            Ok(pending_ctrl) => {
+                self.pending_controllers.push(PendingTabController {
+                    tab_id,
+                    target_url: display_url,
+                    pending_ctrl,
+                    new_window_request: Some(req),
+                });
+                (self.wake_ui)();
+            }
+            Err(err) => {
+                let msg = format!("WebView2 popup controller start failed: {err}");
+                let _ = self.config.diagnostics_log.write_entry("webview2", &msg);
+                #[cfg(debug_assertions)]
+                eprintln!("[misha-app] {msg}");
+                if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+                    tab.is_loading = false;
+                    tab.crashed_reason = Some(format!("WebView2 init failed: {err}"));
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -775,6 +924,9 @@ impl BrowserWindow {
         let mut completed_history: Vec<(String, String)> = Vec::new();
         let mut updated_titles: Vec<(String, String)> = Vec::new();
         let mut zoom_changes: Vec<(i32, String, f64)> = Vec::new();
+        let mut new_window_requests: Vec<PendingNewWindowRequest> = Vec::new();
+        let mut fallback_new_window_urls: Vec<String> = Vec::new();
+        let mut close_requested_tabs: Vec<i32> = Vec::new();
         let active_id = self.active_tab_id;
         let mut new_omnibox_url: Option<String> = None;
         let mut tabs_url_changed = false;
@@ -791,6 +943,9 @@ impl BrowserWindow {
             let tab_id = tab.id;
             let mut crashed_kind: Option<String> = None;
             if let Some(ctrl) = tab.controller.as_mut() {
+                let mut pending_nws = ctrl.drain_pending_new_window_requests();
+                let had_deferred = !pending_nws.is_empty();
+                new_window_requests.append(&mut pending_nws);
                 for ev in ctrl.poll_events() {
                     match ev {
                         WebViewEvent::NavigationStarting { uri, .. } => {
@@ -882,6 +1037,16 @@ impl BrowserWindow {
                                 routed_shortcuts.push(sc);
                             }
                         }
+                        WebViewEvent::NewWindowRequested { uri, .. } => {
+                            if !had_deferred && !uri.is_empty() {
+                                fallback_new_window_urls.push(uri);
+                            }
+                            dirty = true;
+                        }
+                        WebViewEvent::WindowCloseRequested => {
+                            close_requested_tabs.push(tab_id);
+                            dirty = true;
+                        }
                         WebViewEvent::ZoomFactorChanged { zoom_factor: factor } => {
                             if let Some(clamped) = is_external_zoom_change(tab.zoom_factor, factor)
                             {
@@ -918,6 +1083,17 @@ impl BrowserWindow {
 
         if tabs_url_changed {
             self.persist_open_tabs_state();
+        }
+
+        for req in new_window_requests {
+            self.open_new_window_request_tab(req, window, cx);
+        }
+        for url in fallback_new_window_urls {
+            self.create_new_tab(window, cx);
+            self.navigate_active_tab(&url, window, cx);
+        }
+        for tid in close_requested_tabs {
+            self.close_tab(tid, window, cx);
         }
 
         for (tid, url, factor) in zoom_changes {

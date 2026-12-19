@@ -560,7 +560,7 @@ impl BrowserWindow {
             .tabs
             .iter()
             .map(|tab| {
-                let is_initializing = self.pending_controllers.iter().any(|(id, _, _)| *id == tab.id)
+                let is_initializing = self.pending_controllers.iter().any(|p| p.tab_id == tab.id)
                     || self.pending_navigations.iter().any(|(id, _)| *id == tab.id);
                 let protected_resident_rank = mru_order
                     .iter()
@@ -747,6 +747,8 @@ impl BrowserWindow {
     pub(super) fn close_tab(&mut self, tab_id: i32, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_history_menu = None;
         self.close_suggestion_popup(cx);
+        self.pending_controllers.retain(|p| p.tab_id != tab_id);
+        self.pending_navigations.retain(|(id, _)| *id != tab_id);
         // Cancel any queued permission prompts for the closing tab and advance FIFO queue.
         if self.permission_queue.cancel_for_tab(tab_id) {
             self.refresh_permission_prompt_popup(window, cx);

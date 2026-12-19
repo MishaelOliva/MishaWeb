@@ -58,9 +58,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, ICoreWebView2, ICoreWebView2_3,
     ICoreWebView2_4, ICoreWebView2_8, ICoreWebView2_13, ICoreWebView2_15, ICoreWebView2_19,
-    ICoreWebView2Controller, ICoreWebView2Controller2,
+    ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral,
     ICoreWebView2DownloadOperation, ICoreWebView2Environment, ICoreWebView2Frame,
-    ICoreWebView2Profile,
+    ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2Profile,
     ICoreWebView2Profile2, ICoreWebView2Profile7,
 };
 use webview2_com::{
@@ -72,10 +72,12 @@ use webview2_com::{
     FrameCreatedEventHandler, FrameDestroyedEventHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler,
     MoveFocusRequestedEventHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler,
     ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
     SourceChangedEventHandler, TrySuspendCompletedHandler, WebMessageReceivedEventHandler,
-    WebResourceRequestedEventHandler, ZoomFactorChangedEventHandler,
+    WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
+    ZoomFactorChangedEventHandler,
 };
 use windows::Win32::Foundation::{E_INVALIDARG, HWND, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -150,6 +152,78 @@ impl PendingExtensionList {
     }
 }
 
+/// Deferred WebView2 `NewWindowRequested` event awaiting a newly created MishaWeb tab's
+/// `ICoreWebView2` so `window.opener` / `postMessage` (Messenger, Teams, Zoom, OAuth) stays intact.
+pub struct PendingNewWindowRequest {
+    uri: String,
+    is_user_initiated: bool,
+    args: ICoreWebView2NewWindowRequestedEventArgs,
+    deferral: ICoreWebView2Deferral,
+    completed: bool,
+}
+
+impl PendingNewWindowRequest {
+    /// Returns the requested target URI (may be empty or `about:blank` for scripted popups).
+    #[must_use]
+    pub fn uri(&self) -> &str {
+        &self.uri
+    }
+
+    /// Returns whether the popup request was initiated by a user gesture.
+    #[must_use]
+    pub const fn is_user_initiated(&self) -> bool {
+        self.is_user_initiated
+    }
+
+    /// Attaches the newly created tab's `ICoreWebView2` via `SetNewWindow`, marks the
+    /// request as handled, and completes the deferral so `window.opener` / `postMessage`
+    /// remain connected.
+    pub fn complete_with_controller(
+        mut self,
+        target: &WinWebViewController,
+    ) -> Result<(), WebViewError> {
+        if self.completed {
+            return Ok(());
+        }
+        self.completed = true;
+        let res = (|| -> Result<(), WebViewError> {
+            let core = target.raw_core()?;
+            // SAFETY: Attaching live target `ICoreWebView2` to deferred `NewWindowRequested` args on STA thread.
+            unsafe {
+                self.args
+                    .SetNewWindow(core)
+                    .map_err(|err| com_err("NewWindowRequestedEventArgs::SetNewWindow", err))?;
+                self.args
+                    .SetHandled(true)
+                    .map_err(|err| com_err("NewWindowRequestedEventArgs::SetHandled", err))?;
+            }
+            Ok(())
+        })();
+        // SAFETY: Always complete the deferral acquired in `NewWindowRequestedEventHandler` so the opener never hangs.
+        let _ = unsafe { self.deferral.Complete() };
+        res
+    }
+
+    /// Marks the request as handled (preventing an external Edge window) and completes the deferral.
+    pub fn cancel(&mut self) {
+        if self.completed {
+            return;
+        }
+        self.completed = true;
+        // SAFETY: Cancelling deferred `NewWindowRequested` on STA thread so no external window spawns.
+        unsafe {
+            let _ = self.args.SetHandled(true);
+            let _ = self.deferral.Complete();
+        }
+    }
+}
+
+impl Drop for PendingNewWindowRequest {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct ScrollSnapshot {
     pub scroll_x: f64,
@@ -175,6 +249,7 @@ impl HostResourceAccessKind {
 /// Shared interior state mutated by WebView2 COM event callbacks on the STA thread.
 struct SharedControllerState {
     events: VecDeque<WebViewEvent>,
+    pending_new_windows: VecDeque<PendingNewWindowRequest>,
     deferred_recoveries: VecDeque<ProcessFailedKind>,
     tracked_frames: HashMap<u64, ICoreWebView2Frame>,
     current_url: Option<String>,
@@ -206,6 +281,7 @@ impl SharedControllerState {
     fn new(profile_mode: WebViewProfileMode) -> Self {
         Self {
             events: VecDeque::new(),
+            pending_new_windows: VecDeque::new(),
             deferred_recoveries: VecDeque::new(),
             tracked_frames: HashMap::new(),
             current_url: None,
@@ -540,6 +616,16 @@ impl WinWebViewController {
     /// Drains keyboard shortcuts routed from `AcceleratorKeyPressed`.
     pub fn drain_routed_shortcuts(&mut self) -> Vec<BrowserShortcut> {
         self.state.borrow_mut().routed_shortcuts.drain(..).collect()
+    }
+
+    /// Drains deferred `NewWindowRequested` popups so the browser shell can attach a new tab's
+    /// `ICoreWebView2` via [`PendingNewWindowRequest::complete_with_controller`].
+    pub fn drain_pending_new_window_requests(&mut self) -> Vec<PendingNewWindowRequest> {
+        self.state
+            .borrow_mut()
+            .pending_new_windows
+            .drain(..)
+            .collect()
     }
 
     /// Cancels an active WebView2 download operation by `download_id`.
@@ -1443,7 +1529,14 @@ impl WebViewController for WinWebViewController {
     }
 
     fn close(&mut self) -> Result<(), WebViewError> {
-        self.state.borrow_mut().tracked_frames.clear();
+        let mut leftover_popups: Vec<PendingNewWindowRequest> = {
+            let mut s = self.state.borrow_mut();
+            s.tracked_frames.clear();
+            s.pending_new_windows.drain(..).collect()
+        };
+        for mut req in leftover_popups.drain(..) {
+            req.cancel();
+        }
         self.core = None;
         if let Some(controller) = self.controller.take() {
             if let Some(token) = self.zoom_factor_token.take() {

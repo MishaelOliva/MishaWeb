@@ -293,6 +293,67 @@ pub(super) fn wire_core_events(
             .map_err(|err| com_err("add_WebMessageReceived", err))?;
     }
 
+    // NewWindowRequested (deferred so the host shell attaches a new native tab via `SetNewWindow`)
+    {
+        let st = Rc::clone(state);
+        let handler = NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
+            if let Some(args) = args {
+                let mut uri_ptr = PWSTR::null();
+                // SAFETY: Reading requested popup URI from live `ICoreWebView2NewWindowRequestedEventArgs`.
+                let uri = if unsafe { args.Uri(&mut uri_ptr) }.is_ok() {
+                    take_co_task_mem_string(uri_ptr)
+                } else {
+                    String::new()
+                };
+                let mut user_init = BOOL::default();
+                // SAFETY: Reading `IsUserInitiated` flag from live event args.
+                let _ = unsafe { args.IsUserInitiated(&mut user_init) };
+                let is_user_initiated = user_init.as_bool();
+
+                // SAFETY: Mark handled immediately so WebView2 never spawns an external Edge window.
+                let _ = unsafe { args.SetHandled(true) };
+                // SAFETY: Acquire deferral so the host shell can create a tab and call `SetNewWindow`.
+                if let Ok(deferral) = unsafe { args.GetDeferral() } {
+                    let mut s = st.borrow_mut();
+                    s.pending_new_windows.push_back(PendingNewWindowRequest {
+                        uri: uri.clone(),
+                        is_user_initiated,
+                        args: args.clone(),
+                        deferral,
+                        completed: false,
+                    });
+                    s.push_event(WebViewEvent::NewWindowRequested {
+                        uri,
+                        is_user_initiated,
+                    });
+                } else {
+                    let mut s = st.borrow_mut();
+                    s.push_event(WebViewEvent::NewWindowRequested {
+                        uri,
+                        is_user_initiated,
+                    });
+                }
+            }
+            Ok(())
+        }));
+        // SAFETY: Registering `NewWindowRequested` handler on live `ICoreWebView2`.
+        unsafe { core.add_NewWindowRequested(&handler, &mut token) }
+            .map_err(|err| com_err("add_NewWindowRequested", err))?;
+    }
+
+    // WindowCloseRequested (lets ended calls and completed OAuth popups close their tab cleanly)
+    {
+        let st = Rc::clone(state);
+        let handler = WindowCloseRequestedEventHandler::create(Box::new(move |_sender, _args| {
+            st.borrow_mut()
+                .push_event(WebViewEvent::WindowCloseRequested);
+            Ok(())
+        }));
+        // SAFETY: Registering `WindowCloseRequested` handler on live `ICoreWebView2`.
+        unsafe { core.add_WindowCloseRequested(&handler, &mut token) }
+            .map_err(|err| com_err("add_WindowCloseRequested", err))?;
+    }
+
     // PermissionRequested
     {
         let st = Rc::clone(state);
