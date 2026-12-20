@@ -28,8 +28,8 @@ use windows::Win32::UI::Shell::{
     SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowPlacement, GetWindowRect, HTMAXBUTTON,
-    IsIconic, IsZoomed, MINMAXINFO, SPI_GETHIGHCONTRAST, SW_RESTORE,
+    BringWindowToTop, GetForegroundWindow, GetWindowPlacement, GetWindowRect, HTCLIENT,
+    HTMAXBUTTON, IsIconic, IsZoomed, MINMAXINFO, SPI_GETHIGHCONTRAST, SW_RESTORE,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
     WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_NCDESTROY, WM_NCHITTEST, WM_RBUTTONDOWN,
     WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
@@ -42,6 +42,10 @@ const SUBCLASS_ID: usize = 0x4D57_0301;
 pub struct WindowSubclassState {
     /// Physical client-coordinate rectangle of the Maximize/Restore button.
     pub maximize_button_rect: Option<PhysicalRect>,
+    /// Physical client-coordinate rectangle of the interactive tab strip + `+` button.
+    /// Returning `HTCLIENT` here prevents GPUI's `HTTOP` resize border from blocking
+    /// tab clicks at the very top edge (`y = 0`).
+    pub tab_strip_rect: Option<PhysicalRect>,
     /// Set to `true` whenever `WM_SYSCOLORCHANGE` or `WM_SETTINGCHANGE` fires.
     pub theme_dirty: AtomicBool,
 }
@@ -49,6 +53,10 @@ pub struct WindowSubclassState {
 impl WindowSubclassState {
     pub fn set_maximize_button_rect(&mut self, rect: Option<PhysicalRect>) {
         self.maximize_button_rect = rect;
+    }
+
+    pub fn set_tab_strip_rect(&mut self, rect: Option<PhysicalRect>) {
+        self.tab_strip_rect = rect;
     }
 
     pub fn take_theme_dirty(&self) -> bool {
@@ -307,22 +315,33 @@ unsafe extern "system" fn window_subclass_proc(
     }
 
     if msg == WM_NCHITTEST && ref_data != 0 {
-        let state_ref = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) };
-        let max_rect = state_ref
-            .lock()
-            .ok()
-            .and_then(|guard| guard.maximize_button_rect);
-        if let Some(rect) = max_rect {
-            let sx = (lparam.0 & 0xFFFF) as i16 as i32;
-            let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let mut pt = POINT { x: sx, y: sy };
-            if unsafe { ScreenToClient(hwnd, &mut pt).as_bool() }
+        let sx = (lparam.0 & 0xFFFF) as i16 as i32;
+        let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+        let mut pt = POINT { x: sx, y: sy };
+        if unsafe { ScreenToClient(hwnd, &mut pt).as_bool() } {
+            let (max_rect, tab_rect) = {
+                let state_ref = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) };
+                state_ref
+                    .lock()
+                    .ok()
+                    .map(|guard| (guard.maximize_button_rect, guard.tab_strip_rect))
+                    .unwrap_or((None, None))
+            };
+            if let Some(rect) = max_rect
                 && pt.x >= rect.left
                 && pt.x < rect.right
                 && pt.y >= rect.top
                 && pt.y < rect.bottom
             {
                 return LRESULT(HTMAXBUTTON as isize);
+            }
+            if let Some(rect) = tab_rect
+                && pt.x >= rect.left
+                && pt.x < rect.right
+                && pt.y >= rect.top
+                && pt.y < rect.bottom
+            {
+                return LRESULT(HTCLIENT as isize);
             }
         }
     }

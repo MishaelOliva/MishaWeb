@@ -930,6 +930,7 @@ impl BrowserWindow {
                             && let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid)
                         {
                             tab.is_pinned = !tab.is_pinned;
+                            let _ = self.sync_all_pane_bounds(window);
                             self.persist_open_tabs_state();
                         }
                     } else if let Some(rest) = id.strip_prefix("tab:split:") {

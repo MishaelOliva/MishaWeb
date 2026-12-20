@@ -47,7 +47,7 @@ use misha_ui_chrome::{
     TitleBarProps, ToastAutoHideTimer, ToolbarAction, ToolbarProps, VoiceAudioAction,
     VoiceAudioSettingsView, ZoomPopupAction, ZoomPopupView, maximize_button_logical_rect,
     render_find_bar, render_multiview_overlay_chrome, render_start_page, render_titlebar,
-    render_toolbar,
+    render_toolbar, tab_strip_logical_rect,
 };
 use misha_ui_theme::{
     ChromeMetrics, ChromePalette, ThemeMode, resolve_palette, resolve_palette_with_system,

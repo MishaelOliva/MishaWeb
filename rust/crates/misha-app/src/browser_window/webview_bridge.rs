@@ -357,11 +357,13 @@ impl BrowserWindow {
         let bounds = window.bounds();
         let is_fullscreen = window.is_fullscreen();
 
-        // Update Maximize button physical rect for Win11 Snap Layouts `WM_NCHITTEST -> HTMAXBUTTON`.
-        // Clear it while in F11 fullscreen so top-right hover never triggers Snap Layouts.
+        // Update Maximize button physical rect for Win11 Snap Layouts `WM_NCHITTEST -> HTMAXBUTTON`,
+        // and tab strip physical rect so `WM_NCHITTEST` returns `HTCLIENT` at `y = 0` instead of `HTTOP`.
+        // Clear both while in F11 fullscreen so top-edge hits go straight to the webpage.
         if let Ok(mut guard) = self.subclass_state.lock() {
             if is_fullscreen {
                 guard.set_maximize_button_rect(None);
+                guard.set_tab_strip_rect(None);
             } else {
                 let logical_w: f32 = bounds.size.width.into();
                 let (mx, my, mw, mh) = maximize_button_logical_rect(logical_w, self.metrics);
@@ -372,6 +374,36 @@ impl BrowserWindow {
                     (mh * scale).round() as i32,
                 );
                 guard.set_maximize_button_rect(Some(max_phys));
+
+                let tab_items: Vec<TabStripItem> = self
+                    .tabs
+                    .iter()
+                    .map(|t| TabStripItem {
+                        id: t.id,
+                        title: t.title.clone(),
+                        host_monogram: t.host_monogram.clone(),
+                        favicon_key: t.favicon_key.clone(),
+                        is_active: t.id == self.active_tab_id,
+                        is_pinned: t.is_pinned,
+                        is_loading: t.is_loading,
+                        is_audible: t.is_audible,
+                        is_muted: t.is_muted,
+                        is_sleeping: t.is_sleeping,
+                    })
+                    .collect();
+                let (tx, ty, tw, th) = tab_strip_logical_rect(
+                    logical_w,
+                    self.metrics,
+                    &tab_items,
+                    self.config.is_private,
+                );
+                let tab_phys = PhysicalRect::from_origin_size(
+                    (tx * scale).round() as i32,
+                    (ty * scale).round() as i32,
+                    (tw * scale).round() as i32,
+                    (th * scale).round() as i32,
+                );
+                guard.set_tab_strip_rect(Some(tab_phys));
             }
         }
 

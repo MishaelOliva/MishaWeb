@@ -47,7 +47,7 @@ pub use text_input::{
 };
 pub use titlebar::{
     DEFAULT_FAVICON_LRU_CAP, FaviconLruCache, TabStripAction, TabStripItem, TitleBarProps,
-    maximize_button_logical_rect, render_titlebar,
+    maximize_button_logical_rect, render_titlebar, tab_strip_logical_rect,
 };
 pub use toolbar::{FindBarProps, ToolbarAction, ToolbarProps, render_find_bar, render_toolbar};
 

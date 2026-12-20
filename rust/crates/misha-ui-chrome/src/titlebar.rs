@@ -148,6 +148,34 @@ pub struct TitleBarProps<'a> {
     pub loading_shimmer_phase: f32,
 }
 
+/// Returns the logical `(x, y, width, height)` of the interactive tab strip (including the `+`
+/// button) given the window width and open tabs, so Win32 `WM_NCHITTEST` can return `HTCLIENT`
+/// at `y = 0` instead of GPUI's `HTTOP` resize border.
+#[must_use]
+pub fn tab_strip_logical_rect(
+    window_width_px: f32,
+    metrics: ChromeMetrics,
+    tabs: &[TabStripItem],
+    is_private: bool,
+) -> (f32, f32, f32, f32) {
+    let brand_w = if is_private { 84.0 } else { 34.0 };
+    let new_btn_w = 30.0; // ml(4) + w(26)
+    let drag_spacer_min = 32.0;
+    let caption_w = metrics.caption_button_width_px * 3.0;
+    let available_for_tabs = (window_width_px - brand_w - new_btn_w - drag_spacer_min - caption_w).max(0.0);
+    let desired_tabs_w = tabs.iter().enumerate().fold(0.0_f32, |acc, (idx, tab)| {
+        let gap = if idx > 0 { 3.0 } else { 0.0 };
+        let w = if tab.is_pinned {
+            metrics.pinned_tab_px
+        } else {
+            metrics.normal_tab_max_px
+        };
+        acc + gap + w
+    });
+    let width = desired_tabs_w.min(available_for_tabs) + new_btn_w;
+    (brand_w, 0.0, width, metrics.titlebar_px)
+}
+
 /// Returns the logical `(x, y, width, height)` of the Maximize/Restore caption button
 /// given the window's logical width, for Windows 11 Snap Layouts `WM_NCHITTEST -> HTMAXBUTTON`.
 #[must_use]
@@ -536,6 +564,42 @@ mod tests {
         assert_eq!(x, 1280.0 - 88.0);
         assert_eq!(y, 0.0);
         assert_eq!(w, 44.0);
+        assert_eq!(h, 33.0);
+    }
+
+    #[test]
+    fn tab_strip_logical_rect_covers_top_edge_and_respects_drag_spacer() {
+        let metrics = ChromeMetrics::default();
+        let two_tabs = vec![
+            TabStripItem {
+                id: 1,
+                title: "One".into(),
+                host_monogram: "O".into(),
+                favicon_key: None,
+                is_active: true,
+                is_pinned: false,
+                is_loading: false,
+                is_audible: false,
+                is_muted: false,
+                is_sleeping: false,
+            },
+            TabStripItem {
+                id: 2,
+                title: "Two".into(),
+                host_monogram: "T".into(),
+                favicon_key: None,
+                is_active: false,
+                is_pinned: true,
+                is_loading: false,
+                is_audible: false,
+                is_muted: false,
+                is_sleeping: false,
+            },
+        ];
+        let (x, y, w, h) = tab_strip_logical_rect(1280.0, metrics, &two_tabs, false);
+        assert_eq!(x, 34.0);
+        assert_eq!(y, 0.0);
+        assert_eq!(w, 204.0 + 3.0 + 42.0 + 30.0);
         assert_eq!(h, 33.0);
     }
 }
