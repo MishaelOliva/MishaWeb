@@ -933,6 +933,17 @@ impl BrowserWindow {
             dirty = true;
         }
 
+        // 2b. Dismiss any open floating context menu on clicks inside main window or WebView2.
+        let dismiss_ctx = self
+            .subclass_state
+            .lock()
+            .ok()
+            .is_some_and(|s| s.take_dismiss_context_menu());
+        if dismiss_ctx && let Some(p) = self.popups.context_menu.take() {
+            close_popup_window(p.any_handle(), cx);
+            dirty = true;
+        }
+
         // 3. MRU Ctrl-key release fallback (`GetAsyncKeyState(VK_CONTROL)`).
         if self.popups.mru_popup.is_some() && !is_ctrl_key_down() {
             let selected = self

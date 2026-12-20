@@ -1,4 +1,4 @@
-//! 33 px frameless title bar + horizontal scrollable tab strip with bunny logo,
+//! 38 px frameless title bar + horizontal scrollable tab strip with bunny logo,
 //! 42 px pinned tabs, bounded favicon LRU cache, loading shimmer, clickable
 //! audio-mute pill, tab drag-reorder, middle-click close, and caption buttons.
 
@@ -9,7 +9,7 @@ use gpui::{
     AnyElement, Image, ImageFormat, ImageSource, MouseButton, SharedString, WindowControlArea, div,
     img, prelude::*, px,
 };
-use misha_ui_theme::{ChromeMetrics, ChromePalette, PINNED_TAB_PX, TITLEBAR_PX};
+use misha_ui_theme::{ChromeMetrics, ChromePalette, PINNED_TAB_PX};
 
 /// Default bounded capacity for the favicon LRU cache (`128` entries).
 pub const DEFAULT_FAVICON_LRU_CAP: usize = 128;
@@ -135,7 +135,7 @@ pub enum TabStripAction {
     CloseWindow,
 }
 
-/// Props for rendering the 33 px frameless title bar and tab strip.
+/// Props for rendering the 38 px frameless title bar and tab strip.
 pub struct TitleBarProps<'a> {
     pub palette: ChromePalette,
     pub metrics: ChromeMetrics,
@@ -158,7 +158,7 @@ pub fn tab_strip_logical_rect(
     tabs: &[TabStripItem],
     is_private: bool,
 ) -> (f32, f32, f32, f32) {
-    let brand_w = if is_private { 84.0 } else { 34.0 };
+    let brand_w = if is_private { 86.0 } else { 34.0 };
     let new_btn_w = 30.0; // ml(4) + w(26)
     let drag_spacer_min = 32.0;
     let caption_w = metrics.caption_button_width_px * 3.0;
@@ -185,7 +185,7 @@ pub fn maximize_button_logical_rect(window_width_px: f32, metrics: ChromeMetrics
     (x, 0.0, btn_w, metrics.titlebar_px)
 }
 
-/// Renders the 33 px frameless title bar + tab strip.
+/// Renders the 38 px frameless title bar + tab strip.
 pub fn render_titlebar(
     props: &TitleBarProps<'_>,
     on_action: Arc<dyn Fn(TabStripAction) + 'static>,
@@ -397,7 +397,9 @@ pub fn render_titlebar(
         .flex()
         .items_center()
         .w_full()
-        .h(px(TITLEBAR_PX))
+        .h(px(metrics.titlebar_px))
+        .pt(px(0.0))
+        .pb(px(0.0))
         .bg(palette.chrome)
         .pl(px(8.0))
         .overflow_hidden()
@@ -408,9 +410,11 @@ pub fn render_titlebar(
                 .flex()
                 .items_center()
                 .h_full()
+                .w(px(if props.is_private { 78.0 } else { 26.0 }))
                 .gap(px(6.0))
                 .pr(px(8.0))
                 .flex_shrink_0()
+                .overflow_hidden()
                 .window_control_area(WindowControlArea::Drag)
                 .child(
                     img(ImageSource::Image(bunny_logo_image()))
@@ -440,6 +444,8 @@ pub fn render_titlebar(
                 .flex_shrink(1.0)
                 .min_w(px(0.0))
                 .h_full()
+                .pt(px(0.0))
+                .pb(px(0.0))
                 .gap(px(3.0))
                 .overflow_hidden()
                 .children(tab_elements),
@@ -564,7 +570,7 @@ mod tests {
         assert_eq!(x, 1280.0 - 88.0);
         assert_eq!(y, 0.0);
         assert_eq!(w, 44.0);
-        assert_eq!(h, 33.0);
+        assert_eq!(h, 38.0);
     }
 
     #[test]
@@ -600,6 +606,6 @@ mod tests {
         assert_eq!(x, 34.0);
         assert_eq!(y, 0.0);
         assert_eq!(w, 204.0 + 3.0 + 42.0 + 30.0);
-        assert_eq!(h, 33.0);
+        assert_eq!(h, 38.0);
     }
 }

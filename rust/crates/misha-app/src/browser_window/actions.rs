@@ -22,39 +22,153 @@ impl BrowserWindow {
                     }
                 }
                 TabStripAction::ContextMenuTab { tab_id, x_px, y_px } => {
-                    let is_pinned = self
+                    let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) else {
+                        return;
+                    };
+                    let tab = &self.tabs[pos];
+                    let is_start_page = tab.is_start_page();
+                    let is_pinned = tab.is_pinned;
+                    let is_muted = tab.is_muted;
+                    let tab_url = tab.url.clone();
+                    let site_host = if is_start_page {
+                        None
+                    } else {
+                        SitePreferencePolicy::get_host(Some(&tab_url)).filter(|h| !h.is_empty())
+                    };
+                    let is_site_muted = site_host.as_deref().is_some_and(|host| {
+                        self.state
+                            .muted_hosts
+                            .iter()
+                            .any(|h| h.eq_ignore_ascii_case(host))
+                    });
+                    let has_duplicate = self
                         .tabs
                         .iter()
-                        .find(|t| t.id == tab_id)
-                        .is_some_and(|t| t.is_pinned);
+                        .any(|t| t.id != tab_id && t.url.eq_ignore_ascii_case(&tab_url));
+                    let has_other_unpinned = self
+                        .tabs
+                        .iter()
+                        .any(|t| t.id != tab_id && !t.is_pinned);
+                    let has_right_unpinned = self.tabs.iter().skip(pos + 1).any(|t| !t.is_pinned);
+                    let can_reopen_closed = !self.state.recently_closed.is_empty();
+                    let has_non_start_tab = self.tabs.iter().any(|t| !t.is_start_page());
+
+                    let sep = |id: &str| ContextMenuItem {
+                        id: id.to_owned(),
+                        label: String::new(),
+                        shortcut: None,
+                        enabled: false,
+                        is_separator: true,
+                    };
                     let items = vec![
                         ContextMenuItem {
-                            id: format!("tab:pin:{tab_id}"),
-                            label: if is_pinned {
-                                "Unpin Tab".to_owned()
-                            } else {
-                                "Pin Tab".to_owned()
-                            },
+                            id: format!("tab:new_right:{tab_id}"),
+                            label: "New tab to the right".to_owned(),
                             shortcut: None,
                             enabled: true,
                             is_separator: false,
                         },
                         ContextMenuItem {
                             id: format!("tab:split:{tab_id}"),
-                            label: "Open in Split Pane".to_owned(),
+                            label: "Add tab to new split view".to_owned(),
+                            shortcut: None,
+                            enabled: true,
+                            is_separator: false,
+                        },
+                        sep("tab:sep-1"),
+                        ContextMenuItem {
+                            id: format!("tab:reload:{tab_id}"),
+                            label: "Reload".to_owned(),
+                            shortcut: Some("Ctrl+R".to_owned()),
+                            enabled: !is_start_page,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: format!("tab:duplicate:{tab_id}"),
+                            label: "Duplicate".to_owned(),
                             shortcut: None,
                             enabled: true,
                             is_separator: false,
                         },
                         ContextMenuItem {
+                            id: format!("tab:pin:{tab_id}"),
+                            label: if is_pinned {
+                                "Unpin".to_owned()
+                            } else {
+                                "Pin".to_owned()
+                            },
+                            shortcut: None,
+                            enabled: !is_start_page,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: format!("tab:mute:{tab_id}"),
+                            label: if is_muted {
+                                "Unmute tab".to_owned()
+                            } else {
+                                "Mute tab".to_owned()
+                            },
+                            shortcut: None,
+                            enabled: !is_start_page,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: format!("tab:mute_site:{tab_id}"),
+                            label: if is_site_muted {
+                                "Unmute site".to_owned()
+                            } else {
+                                "Mute site".to_owned()
+                            },
+                            shortcut: None,
+                            enabled: site_host.is_some(),
+                            is_separator: false,
+                        },
+                        sep("tab:sep-2"),
+                        ContextMenuItem {
                             id: format!("tab:close:{tab_id}"),
-                            label: "Close Tab".to_owned(),
+                            label: "Close".to_owned(),
                             shortcut: Some("Ctrl+W".to_owned()),
                             enabled: true,
                             is_separator: false,
                         },
+                        ContextMenuItem {
+                            id: format!("tab:close_duplicates:{tab_id}"),
+                            label: "Close duplicate tabs".to_owned(),
+                            shortcut: None,
+                            enabled: has_duplicate,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: format!("tab:close_others:{tab_id}"),
+                            label: "Close other tabs".to_owned(),
+                            shortcut: None,
+                            enabled: has_other_unpinned,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: format!("tab:close_right:{tab_id}"),
+                            label: "Close tabs to the right".to_owned(),
+                            shortcut: None,
+                            enabled: has_right_unpinned,
+                            is_separator: false,
+                        },
+                        sep("tab:sep-3"),
+                        ContextMenuItem {
+                            id: "tab:reopen_closed".to_owned(),
+                            label: "Reopen closed tab".to_owned(),
+                            shortcut: Some("Ctrl+Shift+T".to_owned()),
+                            enabled: can_reopen_closed,
+                            is_separator: false,
+                        },
+                        ContextMenuItem {
+                            id: "tab:bookmark_all".to_owned(),
+                            label: "Bookmark all tabs...".to_owned(),
+                            shortcut: None,
+                            enabled: has_non_start_tab,
+                            is_separator: false,
+                        },
                     ];
-                    self.open_context_menu(Some("Tab".to_owned()), items, x_px, y_px, window, cx);
+                    self.open_context_menu(None, items, x_px, y_px, window, cx);
                 }
                 TabStripAction::ReorderTab {
                     from_index,
@@ -63,7 +177,9 @@ impl BrowserWindow {
                     if from_index < self.tabs.len() && to_index < self.tabs.len() {
                         let tab = self.tabs.remove(from_index);
                         self.tabs.insert(to_index, tab);
+                        let _ = self.sync_all_pane_bounds(window);
                         self.persist_open_tabs_state();
+                        cx.notify();
                     }
                 }
                 TabStripAction::NewTab => self.create_new_tab(window, cx),
@@ -925,13 +1041,111 @@ impl BrowserWindow {
                     close_popup_window(p.any_handle(), cx);
                 }
                 if let ContextMenuAction::Select(id) = act {
-                    if let Some(rest) = id.strip_prefix("tab:pin:") {
+                    if let Some(rest) = id.strip_prefix("tab:new_right:") {
                         if let Ok(tid) = rest.parse::<i32>()
-                            && let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid)
+                            && let Some(pos) = self.tabs.iter().position(|t| t.id == tid)
                         {
-                            tab.is_pinned = !tab.is_pinned;
+                            let new_id = self.next_tab_id;
+                            self.next_tab_id += 1;
+                            self.tabs.insert(pos + 1, TabRecord::new_start_tab(new_id));
+                            self.activate_tab(new_id, window, cx);
+                            self.focus_omnibox_and_select(window, cx);
+                            self.persist_open_tabs_state();
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:reload:") {
+                        if let Ok(tid) = rest.parse::<i32>() {
+                            let should_wake = if let Some(tab) =
+                                self.tabs.iter_mut().find(|t| t.id == tid)
+                            {
+                                if let Some(ctrl) = tab.controller.as_mut() {
+                                    let _ = ctrl.reload();
+                                    false
+                                } else {
+                                    tab.is_sleeping && !tab.is_start_page()
+                                }
+                            } else {
+                                false
+                            };
+                            if should_wake {
+                                self.activate_tab(tid, window, cx);
+                            }
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:duplicate:") {
+                        if let Ok(tid) = rest.parse::<i32>()
+                            && let Some(pos) = self.tabs.iter().position(|t| t.id == tid)
+                        {
+                            let is_start = self.tabs[pos].is_start_page();
+                            let source_url = self.tabs[pos].url.clone();
+                            let new_id = self.next_tab_id;
+                            self.next_tab_id += 1;
+                            self.tabs.insert(pos + 1, TabRecord::new_start_tab(new_id));
+                            self.activate_tab(new_id, window, cx);
+                            if !is_start {
+                                self.navigate_active_tab(&source_url, window, cx);
+                            }
+                            self.persist_open_tabs_state();
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:pin:") {
+                        if let Ok(tid) = rest.parse::<i32>()
+                            && let Some(pos) = self.tabs.iter().position(|t| t.id == tid)
+                            && !self.tabs[pos].is_start_page()
+                        {
+                            self.tabs[pos].is_pinned = !self.tabs[pos].is_pinned;
+                            let tab = self.tabs.remove(pos);
+                            let first_unpinned = self
+                                .tabs
+                                .iter()
+                                .position(|t| !t.is_pinned)
+                                .unwrap_or(self.tabs.len());
+                            self.tabs.insert(first_unpinned, tab);
                             let _ = self.sync_all_pane_bounds(window);
                             self.persist_open_tabs_state();
+                            cx.notify();
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:mute:") {
+                        if let Ok(tid) = rest.parse::<i32>()
+                            && let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid)
+                            && !tab.is_start_page()
+                        {
+                            tab.is_muted = !tab.is_muted;
+                            if let Some(ctrl) = tab.controller.as_mut() {
+                                let _ = ctrl.set_muted(tab.is_muted);
+                            }
+                            cx.notify();
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:mute_site:") {
+                        if let Ok(tid) = rest.parse::<i32>()
+                            && let Some(host) = self
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == tid)
+                                .filter(|t| !t.is_start_page())
+                                .and_then(|t| SitePreferencePolicy::get_host(Some(&t.url)))
+                                .filter(|h| !h.is_empty())
+                        {
+                            toggle_host_in_list(&mut self.state.muted_hosts, &host);
+                            let now_muted = self
+                                .state
+                                .muted_hosts
+                                .iter()
+                                .any(|h| h.eq_ignore_ascii_case(&host));
+                            for tab in &mut self.tabs {
+                                let matches = SitePreferencePolicy::get_host(Some(&tab.url))
+                                    .is_some_and(|h| h.eq_ignore_ascii_case(&host));
+                                if matches {
+                                    tab.is_muted = now_muted;
+                                    if let Some(ctrl) = tab.controller.as_mut() {
+                                        let _ = ctrl.set_muted(now_muted);
+                                    }
+                                }
+                            }
+                            self.state_revision += 1;
+                            if let Some(store) = self.state_store.as_ref()
+                                && let Ok(store) = store.lock()
+                            {
+                                let _ = store.queue_save(self.state.clone());
+                            }
+                            cx.notify();
                         }
                     } else if let Some(rest) = id.strip_prefix("tab:split:") {
                         if let Ok(tid) = rest.parse::<i32>() {
@@ -952,6 +1166,83 @@ impl BrowserWindow {
                     } else if let Some(rest) = id.strip_prefix("tab:close:") {
                         if let Ok(tid) = rest.parse::<i32>() {
                             self.close_tab(tid, window, cx);
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:close_duplicates:") {
+                        if let Ok(tid) = rest.parse::<i32>()
+                            && let Some(target_url) = self
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == tid)
+                                .map(|t| t.url.clone())
+                        {
+                            let to_close: Vec<i32> = self
+                                .tabs
+                                .iter()
+                                .filter(|t| {
+                                    t.id != tid && t.url.eq_ignore_ascii_case(&target_url)
+                                })
+                                .map(|t| t.id)
+                                .collect();
+                            for close_id in to_close {
+                                self.close_tab(close_id, window, cx);
+                            }
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:close_others:") {
+                        if let Ok(tid) = rest.parse::<i32>() {
+                            let to_close: Vec<i32> = self
+                                .tabs
+                                .iter()
+                                .filter(|t| t.id != tid && !t.is_pinned)
+                                .map(|t| t.id)
+                                .collect();
+                            for close_id in to_close {
+                                self.close_tab(close_id, window, cx);
+                            }
+                        }
+                    } else if let Some(rest) = id.strip_prefix("tab:close_right:") {
+                        if let Ok(tid) = rest.parse::<i32>()
+                            && let Some(pos) = self.tabs.iter().position(|t| t.id == tid)
+                        {
+                            let to_close: Vec<i32> = self
+                                .tabs
+                                .iter()
+                                .skip(pos + 1)
+                                .filter(|t| !t.is_pinned)
+                                .map(|t| t.id)
+                                .collect();
+                            for close_id in to_close {
+                                self.close_tab(close_id, window, cx);
+                            }
+                        }
+                    } else if id == "tab:reopen_closed" {
+                        self.reopen_closed_tab(window, cx);
+                    } else if id == "tab:bookmark_all" {
+                        let mut added = false;
+                        for tab in &self.tabs {
+                            if tab.is_start_page() || tab.url.trim().is_empty() {
+                                continue;
+                            }
+                            let exists = self
+                                .state
+                                .bookmarks
+                                .iter()
+                                .any(|b| b.url.eq_ignore_ascii_case(&tab.url));
+                            if !exists {
+                                self.state.bookmarks.push(BookmarkEntry::new(
+                                    tab.title.to_string(),
+                                    tab.url.clone(),
+                                ));
+                                added = true;
+                            }
+                        }
+                        if added {
+                            self.state_revision += 1;
+                            if let Some(store) = self.state_store.as_ref()
+                                && let Ok(store) = store.lock()
+                            {
+                                let _ = store.queue_save(self.state.clone());
+                            }
+                            cx.notify();
                         }
                     } else if let Some(url) = id.strip_prefix("nav:") {
                         self.navigate_active_tab(url, window, cx);

@@ -31,14 +31,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetForegroundWindow, GetWindowPlacement, GetWindowRect, HTCLIENT,
     HTMAXBUTTON, IsIconic, IsZoomed, MINMAXINFO, SPI_GETHIGHCONTRAST, SW_RESTORE,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
-    WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_NCDESTROY, WM_NCHITTEST, WM_RBUTTONDOWN,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
+    WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCDESTROY, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_PARENTNOTIFY, WM_RBUTTONDOWN, WM_SETTINGCHANGE,
+    WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
 };
 
 const SUBCLASS_ID: usize = 0x4D57_0301;
 
 /// Shared state read by the Win32 window subclass procedure.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct WindowSubclassState {
     /// Physical client-coordinate rectangle of the Maximize/Restore button.
     pub maximize_button_rect: Option<PhysicalRect>,
@@ -48,6 +49,27 @@ pub struct WindowSubclassState {
     pub tab_strip_rect: Option<PhysicalRect>,
     /// Set to `true` whenever `WM_SYSCOLORCHANGE` or `WM_SETTINGCHANGE` fires.
     pub theme_dirty: AtomicBool,
+    /// Set to `true` whenever the user clicks the main window or a child WebView2 HWND,
+    /// allowing `BrowserWindow` to dismiss any open floating context menu immediately.
+    pub dismiss_context_menu: AtomicBool,
+    /// Optional wake callback invoked after click-outside flags are set so the UI loop
+    /// responds immediately instead of waiting for the idle maintenance timer.
+    wake_ui: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl std::fmt::Debug for WindowSubclassState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WindowSubclassState")
+            .field("maximize_button_rect", &self.maximize_button_rect)
+            .field("tab_strip_rect", &self.tab_strip_rect)
+            .field("theme_dirty", &self.theme_dirty.load(Ordering::Relaxed))
+            .field(
+                "dismiss_context_menu",
+                &self.dismiss_context_menu.load(Ordering::Relaxed),
+            )
+            .field("has_wake_ui", &self.wake_ui.is_some())
+            .finish()
+    }
 }
 
 impl WindowSubclassState {
@@ -59,8 +81,20 @@ impl WindowSubclassState {
         self.tab_strip_rect = rect;
     }
 
+    pub fn set_wake_ui(&mut self, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.wake_ui = wake;
+    }
+
     pub fn take_theme_dirty(&self) -> bool {
         self.theme_dirty.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn clear_dismiss_context_menu(&self) {
+        self.dismiss_context_menu.store(false, Ordering::Release);
+    }
+
+    pub fn take_dismiss_context_menu(&self) -> bool {
+        self.dismiss_context_menu.swap(false, Ordering::AcqRel)
     }
 }
 
@@ -318,8 +352,12 @@ unsafe extern "system" fn window_subclass_proc(
         let sx = (lparam.0 & 0xFFFF) as i16 as i32;
         let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
         let mut pt = POINT { x: sx, y: sy };
+        // SAFETY: `ScreenToClient` writes into valid stack `POINT` for live `hwnd`.
         if unsafe { ScreenToClient(hwnd, &mut pt).as_bool() } {
+            // SAFETY: Read-only window state query on live subclassed `hwnd`.
+            let is_zoomed = unsafe { IsZoomed(hwnd).as_bool() };
             let (max_rect, tab_rect) = {
+                // SAFETY: `ref_data` points to the live `Arc<Mutex<WindowSubclassState>>` until `WM_NCDESTROY`.
                 let state_ref = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) };
                 state_ref
                     .lock()
@@ -330,25 +368,57 @@ unsafe extern "system" fn window_subclass_proc(
             if let Some(rect) = max_rect
                 && pt.x >= rect.left
                 && pt.x < rect.right
-                && pt.y >= rect.top
-                && pt.y < rect.bottom
+                && if is_zoomed {
+                    pt.y <= rect.bottom
+                } else {
+                    pt.y >= rect.top && pt.y < rect.bottom
+                }
             {
                 return LRESULT(HTMAXBUTTON as isize);
             }
             if let Some(rect) = tab_rect
                 && pt.x >= rect.left
                 && pt.x < rect.right
-                && pt.y >= rect.top
-                && pt.y < rect.bottom
+                && if is_zoomed {
+                    pt.y <= rect.bottom
+                } else {
+                    pt.y >= rect.top && pt.y < rect.bottom
+                }
             {
                 return LRESULT(HTCLIENT as isize);
             }
         }
     }
 
+    let is_parent_click = msg == WM_PARENTNOTIFY
+        && matches!(
+            (wparam.0 & 0xFFFF) as u32,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN
+        );
+    let is_main_click = matches!(
+        msg,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN
+    );
+    if (is_main_click || is_parent_click) && ref_data != 0 {
+        let wake = {
+            // SAFETY: `ref_data` points to the live `Arc<Mutex<WindowSubclassState>>` until `WM_NCDESTROY`.
+            let state_ref = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) };
+            if let Ok(guard) = state_ref.lock() {
+                guard.dismiss_context_menu.store(true, Ordering::Release);
+                guard.wake_ui.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+
     if msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN {
         // Reclaim Win32 keyboard focus from any child WebView2 HWND when the user clicks
         // GPUI chrome (omnibox, find bar, tabs, toolbar) so Ctrl+A/C/V/Backspace reach GPUI.
+        // SAFETY: Standard focus transfer to our live main HWND.
         unsafe {
             if GetFocus() != hwnd {
                 let _ = SetFocus(Some(hwnd));

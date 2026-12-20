@@ -22,8 +22,9 @@ use misha_policy::{
     resolve_address_with_provider,
 };
 use misha_state::{
-    BrowserState, BrowserStateStore, HistoryEntry, SavedMultiViewLayout, SavedSessionEntry,
-    SavedSessionTab, SavedWindowPlacement,
+    BookmarkEntry, BrowserState, BrowserStateStore, ClosedTabEntry, HistoryEntry,
+    MAXIMUM_RECENTLY_CLOSED, SavedMultiViewLayout, SavedSessionEntry, SavedSessionTab,
+    SavedWindowPlacement,
 };
 use misha_suggest::{
     AddressSuggestion, CommandCandidate, CommandSource, DEFAULT_RESULT_LIMIT, OpenTabCandidate,
@@ -83,6 +84,7 @@ actions!(
         FocusOmnibox,
         NewTabShortcut,
         CloseTabShortcut,
+        ReopenClosedTabShortcut,
         OpenFindBarShortcut,
         OpenCommandPaletteShortcut,
         MruNextTabShortcut,
@@ -110,6 +112,7 @@ pub fn register_browser_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-l", FocusOmnibox, None),
         KeyBinding::new("ctrl-t", NewTabShortcut, None),
         KeyBinding::new("ctrl-w", CloseTabShortcut, None),
+        KeyBinding::new("ctrl-shift-t", ReopenClosedTabShortcut, None),
         KeyBinding::new("ctrl-f", OpenFindBarShortcut, None),
         KeyBinding::new("ctrl-shift-p", OpenCommandPaletteShortcut, None),
         KeyBinding::new("ctrl-k", OpenCommandPaletteShortcut, None),
@@ -404,6 +407,9 @@ impl BrowserWindow {
         };
         if let Ok(mut slot) = config.ipc_wake_slot.lock() {
             *slot = Some(Arc::clone(&wake_ui));
+        }
+        if let Ok(mut guard) = subclass_state.lock() {
+            guard.set_wake_ui(Some(Arc::clone(&wake_ui)));
         }
 
         // Event-driven foreground wakeup loop: sleeps at 0% CPU until `wake_signal.notify()`

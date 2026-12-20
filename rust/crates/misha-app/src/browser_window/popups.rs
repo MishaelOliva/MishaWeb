@@ -941,6 +941,10 @@ impl BrowserWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        // Clear any click-outside flag set by the right-click that just opened this menu.
+        if let Ok(guard) = self.subclass_state.lock() {
+            guard.clear_dismiss_context_menu();
+        }
         if let Some(prev) = self.popups.context_menu.take() {
             close_popup_window(prev.any_handle(), cx);
         }
@@ -949,8 +953,12 @@ impl BrowserWindow {
         };
         let scale = window.scale_factor();
         let (origin_x, origin_y) = client_origin_screen_px(main_hwnd);
-        let approx_h = (items.len() as f32 * 30.0 + if header.is_some() { 44.0 } else { 16.0 })
-            .clamp(56.0, 420.0);
+        let header_h = if header.is_some() { 28.0 } else { 0.0 };
+        let items_h: f32 = items
+            .iter()
+            .map(|i| if i.is_separator { 9.0 } else { 30.0 })
+            .sum();
+        let approx_h = (header_h + items_h + 12.0).clamp(48.0, 560.0);
         let desired = PhysicalRect::from_origin_size(
             origin_x + (x_logical as f32 * scale).round() as i32,
             origin_y + (y_logical as f32 * scale).round() as i32,
@@ -960,7 +968,8 @@ impl BrowserWindow {
 
         let palette = self.palette;
         let queue = Arc::clone(&self.action_queue);
-        let task = open_non_activating_popup(main_hwnd, desired, scale, cx, move |_, _| {
+        let wake = Arc::clone(&self.wake_ui);
+        let task = open_activating_popup(main_hwnd, desired, scale, cx, move |win, cx| {
             ContextMenuView::new(
                 palette,
                 header,
@@ -969,7 +978,10 @@ impl BrowserWindow {
                     if let Ok(mut q) = queue.lock() {
                         q.push(DeferredUiAction::ContextMenu(act));
                     }
+                    wake();
                 }),
+                win,
+                cx,
             )
         });
         let expected_gen = self.popups.generation;

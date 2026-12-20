@@ -1,10 +1,10 @@
 //! Canonical logical-pixel dimensions for MishaWeb GPUI chrome surfaces.
 
 /// Frameless title bar + tab strip height in logical pixels.
-pub const TITLEBAR_PX: f32 = 33.0;
+pub const TITLEBAR_PX: f32 = 38.0;
 /// Primary navigation toolbar height in logical pixels.
 pub const TOOLBAR_PX: f32 = 46.0;
-/// Combined top chrome height (`TITLEBAR_PX + TOOLBAR_PX = 79.0`).
+/// Combined top chrome height (`TITLEBAR_PX + TOOLBAR_PX = 84.0`).
 pub const CHROME_TOP_PX: f32 = TITLEBAR_PX + TOOLBAR_PX;
 /// Width of an icon-only pinned tab in logical pixels.
 pub const PINNED_TAB_PX: f32 = 42.0;
@@ -68,14 +68,14 @@ mod tests {
     #[test]
     fn chrome_metrics_top_height_matches_spec() {
         let m = ChromeMetrics::default();
-        assert_eq!(m.titlebar_px, 33.0);
+        assert_eq!(m.titlebar_px, 38.0);
         assert_eq!(m.toolbar_px, 46.0);
-        assert_eq!(m.chrome_top_px, 79.0);
+        assert_eq!(m.chrome_top_px, 84.0);
         assert_eq!(m.pinned_tab_px, 42.0);
         assert_eq!(m.find_bar_px, 38.0);
         assert_eq!(m.start_page_max_quick_links, 6);
-        assert_eq!(m.top_chrome_height_px(false, false), 79.0);
-        assert_eq!(m.top_chrome_height_px(true, false), 117.0);
+        assert_eq!(m.top_chrome_height_px(false, false), 84.0);
+        assert_eq!(m.top_chrome_height_px(true, false), 122.0);
         assert_eq!(m.top_chrome_height_px(false, true), 0.0);
         assert_eq!(m.top_chrome_height_px(true, true), 38.0);
     }

@@ -266,6 +266,9 @@ impl Render for BrowserWindow {
             .on_action(cx.listener(|this, _: &CloseTabShortcut, win, cx| {
                 this.close_tab(this.active_tab_id, win, cx);
             }))
+            .on_action(cx.listener(|this, _: &ReopenClosedTabShortcut, win, cx| {
+                this.reopen_closed_tab(win, cx);
+            }))
             .on_action(cx.listener(|this, _: &OpenFindBarShortcut, win, cx| {
                 this.open_find_bar(win, cx);
             }))

@@ -756,6 +756,27 @@ impl BrowserWindow {
 
         if let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) {
             let mut removed = self.tabs.remove(pos);
+            if !self.config.is_private
+                && self.config.self_test_url.is_none()
+                && self.config.self_test_phase4_url.is_none()
+                && !removed.is_start_page()
+            {
+                self.state.recently_closed.insert(
+                    0,
+                    ClosedTabEntry::new(
+                        removed.title.to_string(),
+                        removed.url.clone(),
+                        jiff::Timestamp::now(),
+                    ),
+                );
+                self.state.recently_closed.truncate(MAXIMUM_RECENTLY_CLOSED);
+                self.state_revision += 1;
+                if let Some(store) = self.state_store.as_ref()
+                    && let Ok(store) = store.lock()
+                {
+                    let _ = store.queue_save(self.state.clone());
+                }
+            }
             if let Some(mut ctrl) = removed.controller.take() {
                 // Hide immediately on frame 1 and defer COM Close() off the click hot-path.
                 let _ = ctrl.set_visible(false);
@@ -781,6 +802,23 @@ impl BrowserWindow {
                 cx.notify();
             }
             self.persist_open_tabs_state();
+        }
+    }
+
+    pub(super) fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.recently_closed.is_empty() {
+            return;
+        }
+        let entry = self.state.recently_closed.remove(0);
+        self.state_revision += 1;
+        if let Some(store) = self.state_store.as_ref()
+            && let Ok(store) = store.lock()
+        {
+            let _ = store.queue_save(self.state.clone());
+        }
+        self.create_new_tab(window, cx);
+        if !entry.url.trim().is_empty() {
+            self.navigate_active_tab(&entry.url, window, cx);
         }
     }
 

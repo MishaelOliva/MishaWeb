@@ -582,10 +582,19 @@ pub enum ContextMenuAction {
 
 /// Generic Liquid Glass floating menu view for app menu, tab menu, history, and Site Info.
 pub struct ContextMenuView {
+    focus_handle: FocusHandle,
     palette: ChromePalette,
     header: Option<String>,
     items: Vec<ContextMenuItem>,
     on_action: Arc<dyn Fn(ContextMenuAction) + 'static>,
+    has_been_activated: bool,
+    _activation_sub: Subscription,
+}
+
+impl Focusable for ContextMenuView {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
 }
 
 impl ContextMenuView {
@@ -594,12 +603,27 @@ impl ContextMenuView {
         header: Option<String>,
         items: Vec<ContextMenuItem>,
         on_action: Arc<dyn Fn(ContextMenuAction) + 'static>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
+        let has_been_activated = window.is_window_active();
+        let activation_sub = cx.observe_window_activation(window, |this, window, _cx| {
+            if window.is_window_active() {
+                this.has_been_activated = true;
+            } else if this.has_been_activated {
+                (this.on_action)(ContextMenuAction::Dismiss);
+            }
+        });
         Self {
+            focus_handle,
             palette,
             header,
             items,
             on_action,
+            has_been_activated,
+            _activation_sub: activation_sub,
         }
     }
 
@@ -611,12 +635,12 @@ impl ContextMenuView {
             .iter()
             .map(|i| if i.is_separator { 9.0 } else { 30.0 })
             .sum();
-        (header_h + items_h + 12.0).clamp(48.0, 480.0)
+        (header_h + items_h + 12.0).clamp(48.0, 560.0)
     }
 }
 
 impl Render for ContextMenuView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = self.palette;
         let rows: Vec<AnyElement> = self
             .items
@@ -666,6 +690,7 @@ impl Render for ContextMenuView {
 
         div()
             .id("misha-context-menu")
+            .track_focus(&self.focus_handle)
             .flex()
             .flex_col()
             .size_full()
@@ -674,6 +699,11 @@ impl Render for ContextMenuView {
             .border_1()
             .border_color(palette.border)
             .rounded(px(10.0))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
+                if event.keystroke.key == "escape" {
+                    (this.on_action)(ContextMenuAction::Dismiss);
+                }
+            }))
             .when_some(self.header.clone(), |el, hdr| {
                 el.child(
                     div()
