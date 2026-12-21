@@ -379,6 +379,7 @@ pub fn render_titlebar(
                     .justify_center()
                     .w(px(18.0))
                     .h(px(18.0))
+                    .flex_shrink_0()
                     .rounded(px(4.0))
                     .text_size(px(11.0))
                     .text_color(palette.muted)
@@ -387,18 +388,6 @@ pub fn render_titlebar(
                         on_close_btn(TabStripAction::CloseTab(tab_id));
                     })
                     .child("×"),
-            );
-        }
-
-        // Loading shimmer indicator bar (only rendered while tab is actively loading)
-        if tab.is_loading {
-            let shimmer_w = 18.0 + (props.loading_shimmer_phase.clamp(0.0, 1.0) * 42.0);
-            tab_div = tab_div.child(
-                div()
-                    .w(px(shimmer_w.min(48.0)))
-                    .h(px(2.0))
-                    .rounded(px(1.0))
-                    .bg(palette.accent),
             );
         }
 

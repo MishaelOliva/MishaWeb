@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use gpui::Window;
@@ -54,6 +54,9 @@ pub struct WindowSubclassState {
     /// Set to `true` whenever the user clicks the main window or a child WebView2 HWND,
     /// allowing `BrowserWindow` to dismiss any open floating context menu immediately.
     pub dismiss_context_menu: AtomicBool,
+    /// Monotonic counter incremented on every `WM_LBUTTONUP` so rapid tab clicks never
+    /// bleed across into a stale drag state.
+    pub lbutton_up_seq: AtomicU64,
     /// Optional wake callback invoked after click-outside flags are set so the UI loop
     /// responds immediately instead of waiting for the idle maintenance timer.
     wake_ui: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -97,6 +100,10 @@ impl WindowSubclassState {
 
     pub fn take_dismiss_context_menu(&self) -> bool {
         self.dismiss_context_menu.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn lbutton_up_seq(&self) -> u64 {
+        self.lbutton_up_seq.load(Ordering::Acquire)
     }
 }
 
@@ -454,6 +461,14 @@ unsafe extern "system" fn window_subclass_proc(
         let state_ref = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) };
         if let Ok(guard) = state_ref.lock() {
             guard.theme_dirty.store(true, Ordering::Release);
+        }
+    }
+
+    if msg == WM_LBUTTONUP && ref_data != 0 {
+        // SAFETY: `ref_data` points to the live `Arc<Mutex<WindowSubclassState>>` until `WM_NCDESTROY`.
+        let state_ref = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) };
+        if let Ok(guard) = state_ref.lock() {
+            guard.lbutton_up_seq.fetch_add(1, Ordering::Release);
         }
     }
 

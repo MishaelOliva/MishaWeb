@@ -587,8 +587,6 @@ pub struct ContextMenuView {
     header: Option<String>,
     items: Vec<ContextMenuItem>,
     on_action: Arc<dyn Fn(ContextMenuAction) + 'static>,
-    has_been_activated: bool,
-    _activation_sub: Subscription,
 }
 
 impl Focusable for ContextMenuView {
@@ -608,22 +606,12 @@ impl ContextMenuView {
     ) -> Self {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
-        let has_been_activated = window.is_window_active();
-        let activation_sub = cx.observe_window_activation(window, |this, window, _cx| {
-            if window.is_window_active() {
-                this.has_been_activated = true;
-            } else if this.has_been_activated {
-                (this.on_action)(ContextMenuAction::Dismiss);
-            }
-        });
         Self {
             focus_handle,
             palette,
             header,
             items,
             on_action,
-            has_been_activated,
-            _activation_sub: activation_sub,
         }
     }
 
@@ -868,5 +856,97 @@ impl Render for ZoomPopupView {
                     })
                     .child("Reset"),
             )
+    }
+}
+
+/// Non-activating, click-through floating pill that follows the cursor during a tab drag.
+pub struct TabDragPreviewView {
+    palette: ChromePalette,
+    monogram: SharedString,
+    title: SharedString,
+    drop_hint: Option<SharedString>,
+    is_detached: bool,
+}
+
+impl TabDragPreviewView {
+    pub const WIDTH_PX: f32 = 236.0;
+    pub const HEIGHT_PX: f32 = 40.0;
+
+    #[must_use]
+    pub fn new(palette: ChromePalette, monogram: SharedString, title: SharedString) -> Self {
+        Self {
+            palette,
+            monogram,
+            title,
+            drop_hint: None,
+            is_detached: false,
+        }
+    }
+
+    pub fn update_state(
+        &mut self,
+        drop_hint: Option<SharedString>,
+        is_detached: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.drop_hint != drop_hint || self.is_detached != is_detached {
+            self.drop_hint = drop_hint;
+            self.is_detached = is_detached;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for TabDragPreviewView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .size_full()
+            .px(px(10.0))
+            .rounded(px(10.0))
+            .bg(self.palette.surface_raised)
+            .when(self.is_detached, |el| el.border_2().border_color(self.palette.accent))
+            .when(!self.is_detached, |el| el.border_1().border_color(self.palette.border))
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .w(px(18.0))
+                    .h(px(18.0))
+                    .rounded(px(4.0))
+                    .bg(self.palette.accent)
+                    .text_size(px(10.0))
+                    .text_color(self.palette.accent_text)
+                    .child(self.monogram.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_size(px(12.0))
+                    .text_color(self.palette.text)
+                    .child(self.title.clone()),
+            )
+            .when_some(self.drop_hint.clone(), |el, hint| {
+                el.child(
+                    div()
+                        .flex_shrink_0()
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(px(6.0))
+                        .bg(self.palette.accent)
+                        .text_size(px(10.0))
+                        .text_color(self.palette.accent_text)
+                        .whitespace_nowrap()
+                        .child(hint),
+                )
+            })
     }
 }

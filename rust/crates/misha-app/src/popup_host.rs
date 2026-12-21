@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWLP_HWNDPARENT, GetWindowLongPtrW, HWND_NOTOPMOST, SW_SHOW, SW_SHOWNOACTIVATE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowLongPtrW,
     SetWindowPos, ShowWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT,
 };
 
 use crate::window_win32::{hwnd_from_window, monitor_work_area};
@@ -218,6 +219,16 @@ pub fn reposition_non_activating_popup(
         );
     }
     clamped
+}
+
+/// Makes a live owned popup HWND click-through by setting `WS_EX_TRANSPARENT`.
+pub fn set_popup_click_through(popup_hwnd: HWND) {
+    // SAFETY: `popup_hwnd` is a live owned popup HWND; adding `WS_EX_TRANSPARENT` makes
+    // mouse input pass through without affecting ownership or activation.
+    unsafe {
+        let ex_style = (GetWindowLongPtrW(popup_hwnd, GWL_EXSTYLE) as u32) | WS_EX_TRANSPARENT.0;
+        SetWindowLongPtrW(popup_hwnd, GWL_EXSTYLE, ex_style as isize);
+    }
 }
 
 /// Verifies that a live non-activating popup HWND has `WS_EX_NOACTIVATE` set and `WS_EX_TOPMOST` cleared.

@@ -45,7 +45,8 @@ use misha_ui_chrome::{
     PermissionPromptDecision, PermissionPromptQueue, PermissionPromptView, QuickLinkTile,
     SPLITTER_THICKNESS_PX, SavedItemsAction, SavedItemsTab, SavedItemsView, SessionManagerAction,
     SessionManagerView, SiteInfoAction, SiteInfoPopover, SitePermissionSummary, StartPageAction,
-    StartPageProps, StartPageStatus, TabStripAction, TabStripItem, TextInput, TextInputEvent,
+    StartPageProps, StartPageStatus, TabDragPreviewView, TabStripAction, TabStripItem, TextInput,
+    TextInputEvent,
     TitleBarProps, ToastAutoHideTimer, ToolbarAction, ToolbarProps, VoiceAudioAction,
     VoiceAudioSettingsView, ZoomPopupAction, ZoomPopupView, maximize_button_logical_rect,
     render_find_bar, render_multiview_overlay_chrome, render_start_page, render_titlebar,
@@ -69,7 +70,7 @@ use windows::Win32::Foundation::HWND;
 use crate::phase4_selftest::run_phase4_self_test;
 use crate::popup_host::{
     close_popup_window, open_activating_popup, open_non_activating_popup,
-    reposition_non_activating_popup,
+    reposition_non_activating_popup, set_popup_click_through,
 };
 use crate::window_win32::{
     WindowSubclassState, capture_window_placement, client_origin_screen_px, cursor_client_pos,
@@ -180,6 +181,10 @@ pub struct BrowserLaunchConfig {
 pub(super) enum SplitDropZone {
     Left,
     Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -190,6 +195,12 @@ pub(super) struct TabDragState {
     pub(super) start_y: f32,
     pub(super) is_dragging: bool,
     pub(super) split_drop_zone: Option<SplitDropZone>,
+    pub(super) preview_x: f32,
+    pub(super) preview_y: f32,
+    pub(super) preview_spawned: bool,
+    pub(super) reordered: bool,
+    pub(super) start_lbutton_up_seq: u64,
+    pub(super) pressed_at: Instant,
 }
 
 pub(super) struct PendingTabController {
@@ -563,6 +574,15 @@ impl BrowserWindow {
             let _ = this.sync_all_pane_bounds(window);
             this.capture_and_store_window_placement(window);
             cx.notify();
+        })
+        .detach();
+
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active()
+                && let Some(p) = this.popups.context_menu.take()
+            {
+                close_popup_window(p.any_handle(), cx);
+            }
         })
         .detach();
 

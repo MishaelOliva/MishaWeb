@@ -1019,7 +1019,7 @@ impl BrowserWindow {
         let palette = self.palette;
         let queue = Arc::clone(&self.action_queue);
         let wake = Arc::clone(&self.wake_ui);
-        let task = open_activating_popup(main_hwnd, desired, scale, cx, move |win, cx| {
+        let task = open_non_activating_popup(main_hwnd, desired, scale, cx, move |win, cx| {
             ContextMenuView::new(
                 palette,
                 header,
@@ -1333,6 +1333,96 @@ impl BrowserWindow {
         let focus = self.omnibox.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         self.omnibox.update(cx, |o, cx| o.select_all_text(window, cx));
+    }
+
+    pub(super) fn open_tab_drag_preview_popup(
+        &mut self,
+        tab_id: i32,
+        desired_screen_px: PhysicalRect,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(main_hwnd) = self.main_hwnd else {
+            return;
+        };
+        let (monogram, title) = self
+            .tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .map(|t| (t.host_monogram.clone(), t.title.clone()))
+            .unwrap_or_else(|| (SharedString::from("T"), SharedString::from("Tab")));
+        let palette = self.palette;
+        let expected_gen = self.popups.next_tab_drag_preview_gen();
+        let expected_global = self.popups.generation;
+        let task = open_non_activating_popup(main_hwnd, desired_screen_px, scale, cx, move |_, _| {
+            TabDragPreviewView::new(palette, monogram, title)
+        });
+        cx.spawn(async move |weak, cx| {
+            if let Ok(hosted) = task.await {
+                let handle = hosted.handle;
+                let mut keep = false;
+                let mut latest_badge_and_detached: Option<(Option<SharedString>, bool)> = None;
+                let _ = weak.update(cx, |this, cx| {
+                    let still_valid = this.popups.generation == expected_global
+                        && this.popups.tab_drag_preview_gen == expected_gen
+                        && this.tab_drag.as_ref().is_some_and(|d| d.is_dragging);
+                    if still_valid {
+                        keep = true;
+                        if let Some(hwnd) = hosted.hwnd {
+                            set_popup_click_through(hwnd);
+                        }
+                        if let Some(prev) = this.popups.tab_drag_preview.replace(hosted) {
+                            close_popup_window(prev.any_handle(), cx);
+                        }
+                        if let Some(drag) = this.tab_drag.as_ref() {
+                            latest_badge_and_detached = Some((
+                                drag.split_drop_zone.map(|z| {
+                                    SharedString::from(webview_bridge::short_zone_badge(
+                                        this.multi_view.preset(),
+                                        z,
+                                    ))
+                                }),
+                                drag.split_drop_zone.is_some(),
+                            ));
+                            if let Some(main_hwnd) = this.main_hwnd
+                                && let Some(preview) = this.popups.tab_drag_preview.as_mut()
+                                && let Some(popup_hwnd) = preview.hwnd
+                            {
+                                let w = (TabDragPreviewView::WIDTH_PX * scale).round() as i32;
+                                let h = (TabDragPreviewView::HEIGHT_PX * scale).round() as i32;
+                                let latest = PhysicalRect::from_origin_size(
+                                    drag.preview_x.round() as i32,
+                                    drag.preview_y.round() as i32,
+                                    w,
+                                    h,
+                                );
+                                preview.clamped_screen_rect =
+                                    reposition_non_activating_popup(popup_hwnd, main_hwnd, latest);
+                            }
+                        }
+                    } else {
+                        close_popup_window(hosted.any_handle(), cx);
+                    }
+                });
+                if keep {
+                    let _ = handle.update(cx, |view, win, cx| {
+                        if let Some((badge, detached)) = latest_badge_and_detached {
+                            view.update_state(badge, detached, cx);
+                        }
+                        win.refresh();
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn close_tab_drag_preview_popup(&mut self, cx: &mut Context<Self>) {
+        self.popups.next_tab_drag_preview_gen();
+        if let Some(p) = self.popups.tab_drag_preview.take() {
+            close_popup_window(p.any_handle(), cx);
+        }
     }
 
 }

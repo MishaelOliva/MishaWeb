@@ -70,9 +70,40 @@ impl Render for BrowserWindow {
                 .tab_drag
                 .filter(|d| d.is_dragging)
                 .and_then(|d| d.split_drop_zone)
-                .map(|zone| match zone {
-                    SplitDropZone::Left => "◧ Release for Split Left",
-                    SplitDropZone::Right => "◨ Release for Split Right",
+                .map(|zone| match (self.multi_view.preset(), zone) {
+                    (
+                        MultiViewPreset::Single,
+                        SplitDropZone::Left | SplitDropZone::TopLeft | SplitDropZone::BottomLeft,
+                    ) => "◧ Release for Split Left",
+                    (
+                        MultiViewPreset::Single,
+                        SplitDropZone::Right | SplitDropZone::TopRight | SplitDropZone::BottomRight,
+                    ) => "◨ Release for Split Right",
+                    (
+                        MultiViewPreset::Split,
+                        SplitDropZone::Left | SplitDropZone::TopLeft | SplitDropZone::BottomLeft,
+                    ) => "◧ Release for Tri Left",
+                    (
+                        MultiViewPreset::Split,
+                        SplitDropZone::Right | SplitDropZone::TopRight,
+                    ) => "◳ Release for Tri Top-Right",
+                    (MultiViewPreset::Split, SplitDropZone::BottomRight) => {
+                        "◲ Release for Tri Bottom-Right"
+                    }
+                    (
+                        MultiViewPreset::Tri | MultiViewPreset::Quad,
+                        SplitDropZone::TopLeft | SplitDropZone::Left,
+                    ) => "◰ Release for Quad Top-Left",
+                    (
+                        MultiViewPreset::Tri | MultiViewPreset::Quad,
+                        SplitDropZone::TopRight | SplitDropZone::Right,
+                    ) => "◳ Release for Quad Top-Right",
+                    (MultiViewPreset::Tri | MultiViewPreset::Quad, SplitDropZone::BottomLeft) => {
+                        "◱ Release for Quad Bottom-Left"
+                    }
+                    (MultiViewPreset::Tri | MultiViewPreset::Quad, SplitDropZone::BottomRight) => {
+                        "◲ Release for Quad Bottom-Right"
+                    }
                 });
 
             let titlebar = render_titlebar(

@@ -7,7 +7,8 @@ use gpui::App;
 use misha_ui_chrome::{
     AddressSuggestionPopupView, CommandPaletteView, ContextMenuView, DownloadToastView,
     DownloadsManagerView, ExtensionsManagerView, MruTabSwitcherView, PermissionPromptView,
-    SavedItemsView, SessionManagerView, SiteInfoPopover, VoiceAudioSettingsView, ZoomPopupView,
+    SavedItemsView, SessionManagerView, SiteInfoPopover, TabDragPreviewView,
+    VoiceAudioSettingsView, ZoomPopupView,
 };
 
 use crate::popup_host::{HostedPopup, close_popup_window};
@@ -18,6 +19,7 @@ pub(super) struct PopupRegistry {
     pub(super) generation: u64,
     pub(super) suggestion_gen: u64,
     pub(super) zoom_gen: u64,
+    pub(super) tab_drag_preview_gen: u64,
     pub(super) suggestion_popup: Option<HostedPopup<AddressSuggestionPopupView>>,
     pub(super) command_palette: Option<HostedPopup<CommandPaletteView>>,
     pub(super) mru_popup: Option<HostedPopup<MruTabSwitcherView>>,
@@ -32,6 +34,7 @@ pub(super) struct PopupRegistry {
     pub(super) permission_popup: Option<HostedPopup<PermissionPromptView>>,
     pub(super) zoom_popup: Option<HostedPopup<ZoomPopupView>>,
     pub(super) zoom_popup_auto_close_at: Option<Instant>,
+    pub(super) tab_drag_preview: Option<HostedPopup<TabDragPreviewView>>,
 }
 
 impl PopupRegistry {
@@ -53,6 +56,12 @@ impl PopupRegistry {
         self.zoom_gen
     }
 
+    /// Bumps and returns the tab drag preview popup slot generation.
+    pub(super) fn next_tab_drag_preview_gen(&mut self) -> u64 {
+        self.tab_drag_preview_gen = self.tab_drag_preview_gen.wrapping_add(1);
+        self.tab_drag_preview_gen
+    }
+
     /// Returns `true` if any hosted popup window is currently open.
     pub(super) fn has_any_open(&self) -> bool {
         self.suggestion_popup.is_some()
@@ -68,6 +77,7 @@ impl PopupRegistry {
             || self.voice_audio_popup.is_some()
             || self.permission_popup.is_some()
             || self.zoom_popup.is_some()
+            || self.tab_drag_preview.is_some()
     }
 
     /// Bumps the global and per-slot generations and closes every open popup window.
@@ -75,6 +85,7 @@ impl PopupRegistry {
         self.next_generation();
         self.next_suggestion_gen();
         self.next_zoom_gen();
+        self.next_tab_drag_preview_gen();
         self.zoom_popup_auto_close_at = None;
 
         if let Some(p) = self.suggestion_popup.take() {
@@ -114,6 +125,9 @@ impl PopupRegistry {
             close_popup_window(p.any_handle(), cx);
         }
         if let Some(p) = self.zoom_popup.take() {
+            close_popup_window(p.any_handle(), cx);
+        }
+        if let Some(p) = self.tab_drag_preview.take() {
             close_popup_window(p.any_handle(), cx);
         }
     }

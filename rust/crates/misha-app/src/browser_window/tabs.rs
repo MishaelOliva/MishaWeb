@@ -947,6 +947,82 @@ impl BrowserWindow {
         self.apply_multiview_preset(target, &ordered, window, cx);
     }
 
+    pub(super) fn reorder_dragged_tab_to_cursor_x(
+        &mut self,
+        tab_id: i32,
+        cursor_x_logical: f32,
+        window_width_logical: f32,
+    ) -> Option<usize> {
+        let current_idx = self.tabs.iter().position(|t| t.id == tab_id)?;
+        if self.tabs.len() <= 1 {
+            return None;
+        }
+        let brand_w = if self.config.is_private { 86.0 } else { 34.0 };
+        let new_btn_w = 30.0;
+        let drag_spacer_min = 32.0;
+        let caption_w = self.metrics.caption_button_width_px * 3.0;
+        let available =
+            (window_width_logical - brand_w - new_btn_w - drag_spacer_min - caption_w).max(0.0);
+        let pinned_count = self.tabs.iter().filter(|t| t.is_pinned).count();
+        let unpinned_count = self.tabs.len() - pinned_count;
+        let total_gaps = (self.tabs.len().saturating_sub(1) as f32) * 3.0;
+        let pinned_total = pinned_count as f32 * self.metrics.pinned_tab_px;
+        let unpinned_w = if unpinned_count > 0 {
+            ((available - pinned_total - total_gaps).max(0.0) / unpinned_count as f32)
+                .clamp(36.0, self.metrics.normal_tab_max_px)
+        } else {
+            self.metrics.normal_tab_max_px
+        };
+
+        let mut x = brand_w;
+        let mut target_idx = self.tabs.len() - 1;
+        for (idx, tab) in self.tabs.iter().enumerate() {
+            let w = if tab.is_pinned {
+                self.metrics.pinned_tab_px
+            } else {
+                unpinned_w
+            };
+            if cursor_x_logical < x + w * 0.5 {
+                target_idx = idx;
+                break;
+            }
+            x += w + 3.0;
+        }
+
+        target_idx = if self.tabs[current_idx].is_pinned {
+            target_idx.min(pinned_count.saturating_sub(1))
+        } else {
+            target_idx.clamp(pinned_count, self.tabs.len() - 1)
+        };
+
+        if target_idx == current_idx {
+            return None;
+        }
+        let tab = self.tabs.remove(current_idx);
+        self.tabs.insert(target_idx, tab);
+        Some(target_idx)
+    }
+
+    fn pick_filler_tab(&mut self, exclude: &[i32]) -> i32 {
+        self.mru_model
+            .order()
+            .iter()
+            .copied()
+            .find(|id| !exclude.contains(id) && self.tabs.iter().any(|t| t.id == *id))
+            .or_else(|| {
+                self.tabs
+                    .iter()
+                    .find(|t| !exclude.contains(&t.id))
+                    .map(|t| t.id)
+            })
+            .unwrap_or_else(|| {
+                let id = self.next_tab_id;
+                self.next_tab_id += 1;
+                self.tabs.push(TabRecord::new_start_tab(id));
+                id
+            })
+    }
+
     pub(super) fn complete_tab_drag_to_split(
         &mut self,
         tab_id: i32,
@@ -957,35 +1033,101 @@ impl BrowserWindow {
         if !self.tabs.iter().any(|t| t.id == tab_id) {
             return;
         }
-        let other_id = self
-            .mru_model
-            .order()
+        let existing: Vec<i32> = self
+            .multi_view
+            .visible_tab_ids()
             .iter()
             .copied()
-            .find(|&id| id != tab_id && self.tabs.iter().any(|t| t.id == id))
-            .or_else(|| {
-                self.tabs
-                    .iter()
-                    .find(|t| t.id != tab_id)
-                    .map(|t| t.id)
-            })
-            .unwrap_or_else(|| {
-                let id = self.next_tab_id;
-                self.next_tab_id += 1;
-                self.tabs.push(TabRecord::new_start_tab(id));
-                id
-            });
+            .filter(|&id| id > 0 && self.tabs.iter().any(|t| t.id == id))
+            .collect();
+        let others: Vec<i32> = existing.iter().copied().filter(|&id| id != tab_id).collect();
 
-        let (ordered, focus_idx) = match zone {
-            SplitDropZone::Left => ([tab_id, other_id], 0),
-            SplitDropZone::Right => ([other_id, tab_id], 1),
+        let (target_preset, ordered, focus_idx) = match self.multi_view.preset() {
+            MultiViewPreset::Single => {
+                let o0 = others
+                    .first()
+                    .copied()
+                    .unwrap_or_else(|| self.pick_filler_tab(&[tab_id]));
+                let (ord, focus) = match zone {
+                    SplitDropZone::Left | SplitDropZone::TopLeft | SplitDropZone::BottomLeft => {
+                        (vec![tab_id, o0], 0)
+                    }
+                    SplitDropZone::Right | SplitDropZone::TopRight | SplitDropZone::BottomRight => {
+                        (vec![o0, tab_id], 1)
+                    }
+                };
+                (MultiViewPreset::Split, ord, focus)
+            }
+            MultiViewPreset::Split => {
+                let o0 = others
+                    .first()
+                    .copied()
+                    .unwrap_or_else(|| self.pick_filler_tab(&[tab_id]));
+                let o1 = others
+                    .get(1)
+                    .copied()
+                    .filter(|&id| id != o0)
+                    .unwrap_or_else(|| self.pick_filler_tab(&[tab_id, o0]));
+                let (ord, focus) = match zone {
+                    SplitDropZone::Left | SplitDropZone::TopLeft | SplitDropZone::BottomLeft => {
+                        (vec![tab_id, o0, o1], 0)
+                    }
+                    SplitDropZone::TopRight | SplitDropZone::Right => (vec![o0, tab_id, o1], 1),
+                    SplitDropZone::BottomRight => (vec![o0, o1, tab_id], 2),
+                };
+                (MultiViewPreset::Tri, ord, focus)
+            }
+            MultiViewPreset::Tri => {
+                let o0 = others
+                    .first()
+                    .copied()
+                    .unwrap_or_else(|| self.pick_filler_tab(&[tab_id]));
+                let o1 = others
+                    .get(1)
+                    .copied()
+                    .filter(|&id| id != o0)
+                    .unwrap_or_else(|| self.pick_filler_tab(&[tab_id, o0]));
+                let o2 = others
+                    .get(2)
+                    .copied()
+                    .filter(|&id| id != o0 && id != o1)
+                    .unwrap_or_else(|| self.pick_filler_tab(&[tab_id, o0, o1]));
+                let (ord, focus) = match zone {
+                    SplitDropZone::TopLeft | SplitDropZone::Left => (vec![tab_id, o0, o1, o2], 0),
+                    SplitDropZone::TopRight | SplitDropZone::Right => (vec![o0, tab_id, o1, o2], 1),
+                    SplitDropZone::BottomLeft => (vec![o0, o1, tab_id, o2], 2),
+                    SplitDropZone::BottomRight => (vec![o0, o1, o2, tab_id], 3),
+                };
+                (MultiViewPreset::Quad, ord, focus)
+            }
+            MultiViewPreset::Quad => {
+                let mut slots = existing;
+                while slots.len() < 4 {
+                    let next = self.pick_filler_tab(&slots);
+                    slots.push(next);
+                }
+                slots.truncate(4);
+                let target_slot = match zone {
+                    SplitDropZone::TopLeft | SplitDropZone::Left => 0,
+                    SplitDropZone::TopRight | SplitDropZone::Right => 1,
+                    SplitDropZone::BottomLeft => 2,
+                    SplitDropZone::BottomRight => 3,
+                };
+                if let Some(old_slot) = slots.iter().position(|&id| id == tab_id) {
+                    slots.swap(old_slot, target_slot);
+                } else {
+                    slots[target_slot] = tab_id;
+                }
+                (MultiViewPreset::Quad, slots, target_slot)
+            }
         };
-        self.multi_view.apply_preset(MultiViewPreset::Split, &ordered);
+
+        self.multi_view.apply_preset(target_preset, &ordered);
         self.multi_view.focus_pane(focus_idx);
 
         let mut to_recreate: Vec<(i32, String)> = Vec::new();
-        for tid in ordered {
-            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid)
+        for tid in &ordered {
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == *tid)
                 && tab.is_sleeping
             {
                 tab.is_sleeping = false;
@@ -998,7 +1140,7 @@ impl BrowserWindow {
                 } else if !tab.is_start_page() {
                     tab.pending_scroll_restore = tab.scroll_snapshot.take();
                     tab.is_loading = true;
-                    to_recreate.push((tid, tab.url.clone()));
+                    to_recreate.push((*tid, tab.url.clone()));
                 }
             }
         }

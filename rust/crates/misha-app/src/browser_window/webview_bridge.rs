@@ -40,6 +40,9 @@ impl BrowserWindow {
 
     pub(super) fn current_pump_interval_ms(&self) -> u64 {
         let is_min = self.main_hwnd.is_some_and(is_window_minimized);
+        if !is_min && self.tab_drag.is_some() {
+            return 16;
+        }
         let any_loading = self.tabs.iter().any(|t| t.is_loading) || self.has_pending_webviews();
         let any_active_dl = self
             .downloads
@@ -944,52 +947,171 @@ impl BrowserWindow {
             dirty = true;
         }
 
-        // 2c. Poll active tab drag outside tab strip for Split Left / Split Right drop zone.
+        // 2c. Poll active tab drag for live reorder, 60 FPS floating preview & Split/Tri/Quad zone.
         if self.tab_drag.is_some() {
-            if let Some(main_hwnd) = self.main_hwnd {
-                let scale = window.scale_factor().max(0.5);
-                let window_width: f32 = window.bounds().size.width.into();
-                if let Some((phys_x, phys_y)) = cursor_client_pos(main_hwnd) {
-                    let cx_px = phys_x as f32 / scale;
-                    let cy_px = phys_y as f32 / scale;
-                    if let Some(drag) = self.tab_drag.as_mut() {
-                        let prev_dragging = drag.is_dragging;
-                        let prev_zone = drag.split_drop_zone;
-                        if !drag.is_dragging
-                            && (cx_px - drag.start_x).hypot(cy_px - drag.start_y) > 8.0
-                        {
-                            drag.is_dragging = true;
+            let cur_up_seq = self
+                .subclass_state
+                .lock()
+                .ok()
+                .map_or(0, |s| s.lbutton_up_seq());
+            let released = !is_left_mouse_button_down()
+                || self
+                    .tab_drag
+                    .as_ref()
+                    .is_some_and(|d| cur_up_seq != d.start_lbutton_up_seq);
+            if released {
+                self.close_tab_drag_preview_popup(cx);
+                if let Some(drag) = self.tab_drag.take() {
+                    if drag.is_dragging {
+                        if let Some(zone) = drag.split_drop_zone {
+                            self.complete_tab_drag_to_split(drag.tab_id, zone, window, cx);
+                        } else if drag.reordered {
+                            let _ = self.sync_all_pane_bounds(window);
+                            self.persist_open_tabs_state();
                         }
-                        if drag.is_dragging {
-                            let outside_strip = cy_px > self.metrics.titlebar_px + 18.0
-                                || cy_px < -12.0
-                                || cx_px < -12.0
-                                || cx_px > window_width + 12.0;
-                            drag.split_drop_zone = if outside_strip {
-                                Some(if cx_px < window_width * 0.5 {
-                                    SplitDropZone::Left
+                    }
+                    dirty = true;
+                }
+            } else {
+                let mut spawn_preview: Option<(i32, PhysicalRect, f32)> = None;
+                let mut update_preview: Option<(Option<SharedString>, bool, PhysicalRect, bool)> =
+                    None;
+                let mut pending_reorder: Option<(i32, f32, f32)> = None;
+
+                if let Some(main_hwnd) = self.main_hwnd {
+                    let scale = window.scale_factor().max(0.5);
+                    let window_width: f32 = window.bounds().size.width.into();
+                    let window_height: f32 = window.bounds().size.height.into();
+                    let (origin_x, origin_y) = client_origin_screen_px(main_hwnd);
+                    let preset = self.multi_view.preset();
+                    let chrome_top = self.metrics.chrome_top_px;
+                    let titlebar_h = self.metrics.titlebar_px;
+
+                    if let Some((phys_x, phys_y)) = cursor_client_pos(main_hwnd) {
+                        let cx_px = phys_x as f32 / scale;
+                        let cy_px = phys_y as f32 / scale;
+                        let screen_x = (origin_x + phys_x) as f32;
+                        let screen_y = (origin_y + phys_y) as f32;
+                        let preview_w = (TabDragPreviewView::WIDTH_PX * scale).round() as i32;
+                        let preview_h = (TabDragPreviewView::HEIGHT_PX * scale).round() as i32;
+                        let target_x = screen_x - (preview_w as f32 * 0.35);
+                        let target_y = screen_y - (preview_h as f32 * 0.50);
+
+                        if let Some(drag) = self.tab_drag.as_mut() {
+                            let prev_dragging = drag.is_dragging;
+                            let prev_zone = drag.split_drop_zone;
+                            let dist = (cx_px - drag.start_x).hypot(cy_px - drag.start_y);
+                            let held_ms = drag.pressed_at.elapsed().as_millis();
+                            if !drag.is_dragging
+                                && ((held_ms >= 110 && dist > 10.0) || dist > 22.0)
+                            {
+                                drag.is_dragging = true;
+                                drag.preview_x = target_x;
+                                drag.preview_y = target_y;
+                            }
+                            if drag.is_dragging {
+                                drag.preview_x += (target_x - drag.preview_x) * 0.42;
+                                drag.preview_y += (target_y - drag.preview_y) * 0.42;
+
+                                let outside_strip = cy_px > titlebar_h + 18.0
+                                    || cy_px < -12.0
+                                    || cx_px < -12.0
+                                    || cx_px > window_width + 12.0;
+                                if !outside_strip {
+                                    drag.split_drop_zone = None;
+                                    pending_reorder = Some((drag.tab_id, cx_px, window_width));
                                 } else {
-                                    SplitDropZone::Right
-                                })
-                            } else {
-                                None
-                            };
-                        }
-                        if drag.is_dragging != prev_dragging || drag.split_drop_zone != prev_zone {
-                            dirty = true;
+                                    let is_left = cx_px < window_width * 0.5;
+                                    let is_top = (cy_px - chrome_top)
+                                        < (window_height - chrome_top).max(1.0) * 0.5;
+                                    drag.split_drop_zone = Some(match preset {
+                                        MultiViewPreset::Single => {
+                                            if is_left {
+                                                SplitDropZone::Left
+                                            } else {
+                                                SplitDropZone::Right
+                                            }
+                                        }
+                                        MultiViewPreset::Split => {
+                                            if is_left {
+                                                SplitDropZone::Left
+                                            } else if is_top {
+                                                SplitDropZone::TopRight
+                                            } else {
+                                                SplitDropZone::BottomRight
+                                            }
+                                        }
+                                        MultiViewPreset::Tri | MultiViewPreset::Quad => {
+                                            match (is_left, is_top) {
+                                                (true, true) => SplitDropZone::TopLeft,
+                                                (false, true) => SplitDropZone::TopRight,
+                                                (true, false) => SplitDropZone::BottomLeft,
+                                                (false, false) => SplitDropZone::BottomRight,
+                                            }
+                                        }
+                                    });
+                                }
+
+                                let desired = PhysicalRect::from_origin_size(
+                                    drag.preview_x.round() as i32,
+                                    drag.preview_y.round() as i32,
+                                    preview_w,
+                                    preview_h,
+                                );
+
+                                let state_changed = drag.is_dragging != prev_dragging
+                                    || drag.split_drop_zone != prev_zone;
+                                if !drag.preview_spawned {
+                                    drag.preview_spawned = true;
+                                    spawn_preview = Some((drag.tab_id, desired, scale));
+                                } else {
+                                    let badge = if state_changed {
+                                        drag.split_drop_zone
+                                            .map(|z| SharedString::from(short_zone_badge(preset, z)))
+                                    } else {
+                                        None
+                                    };
+                                    update_preview =
+                                        Some((badge, outside_strip, desired, state_changed));
+                                }
+                            }
+                            if drag.is_dragging != prev_dragging
+                                || drag.split_drop_zone != prev_zone
+                            {
+                                dirty = true;
+                            }
                         }
                     }
                 }
-            }
-            if !is_left_mouse_button_down()
-                && let Some(drag) = self.tab_drag.take()
-            {
-                if drag.is_dragging
-                    && let Some(zone) = drag.split_drop_zone
+
+                if let Some((tab_id, cx_px, window_width)) = pending_reorder
+                    && let Some(new_idx) =
+                        self.reorder_dragged_tab_to_cursor_x(tab_id, cx_px, window_width)
                 {
-                    self.complete_tab_drag_to_split(drag.tab_id, zone, window, cx);
+                    if let Some(drag) = self.tab_drag.as_mut() {
+                        drag.source_index = new_idx;
+                        drag.reordered = true;
+                    }
+                    dirty = true;
                 }
-                dirty = true;
+
+                if let Some((tab_id, desired, scale)) = spawn_preview {
+                    self.open_tab_drag_preview_popup(tab_id, desired, scale, cx);
+                } else if let Some((badge, outside_strip, desired, state_changed)) = update_preview
+                    && let Some(main_hwnd) = self.main_hwnd
+                    && let Some(existing) = self.popups.tab_drag_preview.as_mut()
+                {
+                    if let Some(popup_hwnd) = existing.hwnd {
+                        existing.clamped_screen_rect =
+                            reposition_non_activating_popup(popup_hwnd, main_hwnd, desired);
+                    }
+                    if state_changed {
+                        let _ = existing.handle.update(cx, |view, win, cx| {
+                            view.update_state(badge, outside_strip, cx);
+                            win.refresh();
+                        });
+                    }
+                }
             }
         }
 
@@ -1281,6 +1403,36 @@ impl BrowserWindow {
         self.active_host_block_counts().total() as usize
     }
 
+}
+
+/// Short zone badge label shown inside the floating tab drag preview pill.
+pub(super) fn short_zone_badge(preset: MultiViewPreset, zone: SplitDropZone) -> &'static str {
+    match (preset, zone) {
+        (
+            MultiViewPreset::Single,
+            SplitDropZone::Left | SplitDropZone::TopLeft | SplitDropZone::BottomLeft,
+        ) => "◧ Split L",
+        (
+            MultiViewPreset::Single,
+            SplitDropZone::Right | SplitDropZone::TopRight | SplitDropZone::BottomRight,
+        ) => "◨ Split R",
+        (
+            MultiViewPreset::Split,
+            SplitDropZone::Left | SplitDropZone::TopLeft | SplitDropZone::BottomLeft,
+        ) => "◧ Tri L",
+        (MultiViewPreset::Split, SplitDropZone::Right | SplitDropZone::TopRight) => "◳ Tri TR",
+        (MultiViewPreset::Split, SplitDropZone::BottomRight) => "◲ Tri BR",
+        (
+            MultiViewPreset::Tri | MultiViewPreset::Quad,
+            SplitDropZone::TopLeft | SplitDropZone::Left,
+        ) => "◰ Quad TL",
+        (
+            MultiViewPreset::Tri | MultiViewPreset::Quad,
+            SplitDropZone::TopRight | SplitDropZone::Right,
+        ) => "◳ Quad TR",
+        (MultiViewPreset::Tri | MultiViewPreset::Quad, SplitDropZone::BottomLeft) => "◱ Quad BL",
+        (MultiViewPreset::Tri | MultiViewPreset::Quad, SplitDropZone::BottomRight) => "◲ Quad BR",
+    }
 }
 
 /// Returns `Some(clamped)` when `reported_zoom` differs from `current_zoom` by more than `0.005`,

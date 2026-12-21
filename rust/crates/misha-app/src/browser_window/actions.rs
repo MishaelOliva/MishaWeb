@@ -19,14 +19,33 @@ impl BrowserWindow {
                     y_px,
                 } => {
                     self.activate_tab(tab_id, window, cx);
-                    self.tab_drag = Some(TabDragState {
-                        tab_id,
-                        source_index: index,
-                        start_x: x_px,
-                        start_y: y_px,
-                        is_dragging: false,
-                        split_drop_zone: None,
-                    });
+                    if !is_left_mouse_button_down() {
+                        self.tab_drag = None;
+                    } else {
+                        let scale = window.scale_factor().max(0.5);
+                        let (start_x, start_y) = self
+                            .main_hwnd
+                            .and_then(cursor_client_pos)
+                            .map_or((x_px, y_px), |(px, py)| (px as f32 / scale, py as f32 / scale));
+                        self.tab_drag = Some(TabDragState {
+                            tab_id,
+                            source_index: index,
+                            start_x,
+                            start_y,
+                            is_dragging: false,
+                            split_drop_zone: None,
+                            preview_x: 0.0,
+                            preview_y: 0.0,
+                            preview_spawned: false,
+                            reordered: false,
+                            start_lbutton_up_seq: self
+                                .subclass_state
+                                .lock()
+                                .ok()
+                                .map_or(0, |s| s.lbutton_up_seq()),
+                            pressed_at: Instant::now(),
+                        });
+                    }
                 }
                 TabStripAction::CloseTab(id) => self.close_tab(id, window, cx),
                 TabStripAction::ToggleMuteTab(id) => {
