@@ -45,7 +45,7 @@ impl BrowserWindow {
             .downloads
             .iter()
             .any(|d| d.state == DownloadState::InProgress);
-        let drag_active = self.dragging_splitter.is_some();
+        let drag_active = self.dragging_splitter.is_some() || self.tab_drag.is_some();
         let mru_open = self.popups.mru_popup.is_some();
         let toast_open = self.popups.download_toast.is_some();
         compute_pump_interval_ms(
@@ -942,6 +942,55 @@ impl BrowserWindow {
         if dismiss_ctx && let Some(p) = self.popups.context_menu.take() {
             close_popup_window(p.any_handle(), cx);
             dirty = true;
+        }
+
+        // 2c. Poll active tab drag outside tab strip for Split Left / Split Right drop zone.
+        if self.tab_drag.is_some() {
+            if let Some(main_hwnd) = self.main_hwnd {
+                let scale = window.scale_factor().max(0.5);
+                let window_width: f32 = window.bounds().size.width.into();
+                if let Some((phys_x, phys_y)) = cursor_client_pos(main_hwnd) {
+                    let cx_px = phys_x as f32 / scale;
+                    let cy_px = phys_y as f32 / scale;
+                    if let Some(drag) = self.tab_drag.as_mut() {
+                        let prev_dragging = drag.is_dragging;
+                        let prev_zone = drag.split_drop_zone;
+                        if !drag.is_dragging
+                            && (cx_px - drag.start_x).hypot(cy_px - drag.start_y) > 8.0
+                        {
+                            drag.is_dragging = true;
+                        }
+                        if drag.is_dragging {
+                            let outside_strip = cy_px > self.metrics.titlebar_px + 18.0
+                                || cy_px < -12.0
+                                || cx_px < -12.0
+                                || cx_px > window_width + 12.0;
+                            drag.split_drop_zone = if outside_strip {
+                                Some(if cx_px < window_width * 0.5 {
+                                    SplitDropZone::Left
+                                } else {
+                                    SplitDropZone::Right
+                                })
+                            } else {
+                                None
+                            };
+                        }
+                        if drag.is_dragging != prev_dragging || drag.split_drop_zone != prev_zone {
+                            dirty = true;
+                        }
+                    }
+                }
+            }
+            if !is_left_mouse_button_down()
+                && let Some(drag) = self.tab_drag.take()
+            {
+                if drag.is_dragging
+                    && let Some(zone) = drag.split_drop_zone
+                {
+                    self.complete_tab_drag_to_split(drag.tab_id, zone, window, cx);
+                }
+                dirty = true;
+            }
         }
 
         // 3. MRU Ctrl-key release fallback (`GetAsyncKeyState(VK_CONTROL)`).

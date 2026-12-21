@@ -32,6 +32,102 @@ pub const DEFAULT_RESULT_LIMIT: usize = 6;
 /// Hard cap on returned suggestion rows (including the trailing search row).
 pub const MAXIMUM_RESULT_LIMIT: usize = 8;
 
+/// Curated universal & PH navigation domains used as a fallback tier for smart
+/// inline omnibox autocomplete when personal history and open tabs have no match.
+pub const POPULAR_NAV_DOMAINS: &[&str] = &[
+    "facebook.com",
+    "youtube.com",
+    "google.com",
+    "gmail.com",
+    "mail.google.com",
+    "drive.google.com",
+    "docs.google.com",
+    "maps.google.com",
+    "meet.google.com",
+    "calendar.google.com",
+    "translate.google.com",
+    "gemini.google.com",
+    "github.com",
+    "reddit.com",
+    "instagram.com",
+    "tiktok.com",
+    "messenger.com",
+    "discord.com",
+    "x.com",
+    "twitter.com",
+    "linkedin.com",
+    "netflix.com",
+    "spotify.com",
+    "twitch.tv",
+    "whatsapp.com",
+    "web.whatsapp.com",
+    "telegram.org",
+    "web.telegram.org",
+    "teams.microsoft.com",
+    "zoom.us",
+    "chatgpt.com",
+    "claude.ai",
+    "wikipedia.org",
+    "amazon.com",
+    "shopee.ph",
+    "lazada.com.ph",
+    "gcash.com",
+    "canva.com",
+    "figma.com",
+    "notion.so",
+    "stackoverflow.com",
+    "store.steampowered.com",
+    "steampowered.com",
+    "outlook.live.com",
+    "office.com",
+    "microsoft.com",
+    "apple.com",
+    "icloud.com",
+    "paypal.com",
+    "pinterest.com",
+    "quora.com",
+    "medium.com",
+    "imdb.com",
+    "espn.com",
+    "nba.com",
+    "cnn.com",
+    "bbc.com",
+    "nytimes.com",
+    "weather.com",
+    "dropbox.com",
+    "yahoo.com",
+    "bing.com",
+    "duckduckgo.com",
+    "brave.com",
+    "cloudflare.com",
+    "vercel.com",
+    "netlify.com",
+    "npmjs.com",
+    "crates.io",
+    "docs.rs",
+    "pypi.org",
+    "huggingface.co",
+    "kaggle.com",
+    "leetcode.com",
+    "coursera.org",
+    "udemy.com",
+    "duolingo.com",
+    "roblox.com",
+    "epicgames.com",
+    "chess.com",
+    "osu.ppy.sh",
+    "anilist.co",
+    "myanimelist.net",
+    "crunchyroll.com",
+    "bilibili.tv",
+    "gitlab.com",
+    "bitbucket.org",
+    "trello.com",
+    "slack.com",
+    "airtable.com",
+    "miro.com",
+];
+
 const MAXIMUM_BOOKMARKS_TO_SCAN: usize = 200;
 const MAXIMUM_HISTORY_ITEMS_TO_SCAN: usize = 300;
 const MAXIMUM_OPEN_TABS_TO_SCAN: usize = 256;
@@ -446,6 +542,130 @@ pub fn get_top_match_host_with_index(query: &str, index: &SuggestionIndexCache) 
     }
 
     best_host.map(str::to_owned)
+}
+
+/// Curated exact short aliases for instant omnibox navigation (e.g. `fb` -> `facebook.com`).
+pub const POPULAR_SHORT_ALIASES: &[(&str, &str)] = &[
+    ("fb", "facebook.com"),
+    ("yt", "youtube.com"),
+    ("gh", "github.com"),
+    ("ig", "instagram.com"),
+    ("gm", "mail.google.com"),
+    ("wa", "web.whatsapp.com"),
+    ("tg", "web.telegram.org"),
+    ("gpt", "chatgpt.com"),
+    ("msgr", "messenger.com"),
+    ("gdocs", "docs.google.com"),
+    ("gdrive", "drive.google.com"),
+    ("gmeet", "meet.google.com"),
+    ("tw", "twitch.tv"),
+    ("x", "x.com"),
+];
+
+/// Curated single-letter top-site fallbacks used only when personal history,
+/// bookmarks, open tabs, and short aliases have no match.
+pub const POPULAR_SINGLE_LETTER_DOMAINS: &[(char, &str)] = &[
+    ('f', "facebook.com"),
+    ('y', "youtube.com"),
+    ('g', "google.com"),
+    ('r', "reddit.com"),
+    ('i', "instagram.com"),
+    ('t', "tiktok.com"),
+    ('d', "discord.com"),
+    ('n', "netflix.com"),
+    ('s', "spotify.com"),
+    ('c', "chatgpt.com"),
+    ('w', "wikipedia.org"),
+    ('a', "amazon.com"),
+    ('m', "messenger.com"),
+    ('l', "linkedin.com"),
+    ('z', "zoom.us"),
+];
+
+/// Returns the best matching host prefix for smart inline omnibox autocomplete across
+/// four tiers: personal history/bookmarks/usage, non-search open tabs, exact short
+/// aliases, and popular domains (including single-letter top sites).
+pub fn get_smart_autocomplete_host(
+    query: &str,
+    index: &SuggestionIndexCache,
+    open_tabs: &[OpenTabCandidate],
+) -> Option<String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty()
+        || utf16_len(trimmed) > 64
+        || trimmed.chars().any(char::is_whitespace)
+        || !can_be_host_prefix(trimmed)
+    {
+        return None;
+    }
+
+    let q_lower = trimmed.to_ascii_lowercase();
+
+    // Tier 1: Personal history, bookmarks, pinned, and suggestion usage (1+ chars).
+    if let Some(host) = get_top_match_host_with_index(trimmed, index) {
+        return Some(host);
+    }
+
+    // Tier 2: Non-Start-Page, non-search-results open tabs (1+ chars).
+    for tab in open_tabs {
+        if tab.url.trim().is_empty()
+            || eq_ignore_case(&tab.url, START_PAGE_URL)
+            || is_search_engine_results_url(&tab.url)
+        {
+            continue;
+        }
+        if let Some((host, _)) = try_extract_http_host_span(&tab.url) {
+            let normalized = host.to_ascii_lowercase();
+            if normalized.starts_with(q_lower.as_str()) {
+                return Some(normalized);
+            }
+        }
+    }
+
+    // Tier 3: Exact short aliases.
+    if let Some(&(_, domain)) = POPULAR_SHORT_ALIASES
+        .iter()
+        .find(|&&(alias, _)| alias == q_lower.as_str())
+    {
+        return Some(domain.to_owned());
+    }
+
+    // Tier 4: Popular domains (2+ chars prefix match) or single-letter top-site fallback.
+    if q_lower.len() >= 2 {
+        if let Some(&domain) = POPULAR_NAV_DOMAINS
+            .iter()
+            .find(|&&domain| domain.starts_with(q_lower.as_str()))
+        {
+            return Some(domain.to_owned());
+        }
+    } else if let Some(ch) = q_lower.chars().next()
+        && ch.is_ascii()
+        && let Some(&(_, domain)) = POPULAR_SINGLE_LETTER_DOMAINS
+            .iter()
+            .find(|&&(letter, _)| letter == ch)
+    {
+        return Some(domain.to_owned());
+    }
+
+    None
+}
+
+fn is_search_engine_results_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    if !lower.contains("/search?") {
+        return false;
+    }
+    let Some((host, _)) = try_extract_http_host_span(url) else {
+        return false;
+    };
+    let h = host.to_ascii_lowercase();
+    is_google_search_host(&h)
+        || h == "bing.com"
+        || h.ends_with(".bing.com")
+        || h == "duckduckgo.com"
+        || h.ends_with(".duckduckgo.com")
+        || h == "yahoo.com"
+        || h.ends_with(".yahoo.com")
 }
 
 /// Merges local omnibox suggestions with live search completions, preserving up to 3 strong

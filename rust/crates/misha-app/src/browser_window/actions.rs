@@ -12,6 +12,22 @@ impl BrowserWindow {
         match action {
             DeferredUiAction::TabStrip(act) => match act {
                 TabStripAction::ActivateTab(id) => self.activate_tab(id, window, cx),
+                TabStripAction::BeginDragTab {
+                    tab_id,
+                    index,
+                    x_px,
+                    y_px,
+                } => {
+                    self.activate_tab(tab_id, window, cx);
+                    self.tab_drag = Some(TabDragState {
+                        tab_id,
+                        source_index: index,
+                        start_x: x_px,
+                        start_y: y_px,
+                        is_dragging: false,
+                        split_drop_zone: None,
+                    });
+                }
                 TabStripAction::CloseTab(id) => self.close_tab(id, window, cx),
                 TabStripAction::ToggleMuteTab(id) => {
                     if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) {
@@ -1340,13 +1356,16 @@ impl BrowserWindow {
                         DEFAULT_RESULT_LIMIT,
                         &self.suggestion_cache,
                     );
-                    let merged = merge_with_live_search(
+                    let mut merged = merge_with_live_search(
                         &local_suggestions,
                         &live_items,
                         &query,
                         &self.state,
                         DEFAULT_RESULT_LIMIT,
                     );
+                    let smart_host =
+                        get_smart_autocomplete_host(&query, &self.suggestion_cache, &open_tabs);
+                    self.finalize_omnibox_suggestions(smart_host.as_deref(), &mut merged);
                     if !merged.is_empty() {
                         self.show_or_update_suggestion_popup(merged, window, cx);
                     }

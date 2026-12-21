@@ -58,6 +58,7 @@ pub enum TextInputEvent {
     MoveUp,
     MoveDown,
     TabAcceptGhost,
+    GhostDismissed,
 }
 
 /// Registers keybindings for the `"MishaTextInput"` key context.
@@ -158,7 +159,11 @@ impl TextInput {
     }
 
     pub fn ghost_suffix(&self) -> Option<&str> {
-        self.ghost_suffix.as_deref()
+        if self.should_show_ghost() {
+            self.ghost_suffix.as_deref()
+        } else {
+            None
+        }
     }
 
     pub fn set_palette(&mut self, palette: ChromePalette, cx: &mut Context<Self>) {
@@ -221,7 +226,7 @@ impl TextInput {
         self.ghost_suffix.is_some()
             && !self.content.is_empty()
             && self.marked_range.is_none()
-            && self.selected_range.is_empty()
+            && self.selected_range.start == self.content.len()
             && self.selected_range.end == self.content.len()
     }
 
@@ -401,6 +406,15 @@ impl TextInput {
     }
 
     fn on_backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ghost_suffix.is_some()
+            && self.selected_range.start == self.content.len()
+            && self.selected_range.end == self.content.len()
+        {
+            self.ghost_suffix = None;
+            cx.emit(TextInputEvent::GhostDismissed);
+            cx.notify();
+            return;
+        }
         if self.selected_range.is_empty() {
             let prev = self.previous_char_boundary(self.cursor_offset());
             if prev == self.cursor_offset() {
@@ -412,6 +426,15 @@ impl TextInput {
     }
 
     fn on_delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ghost_suffix.is_some()
+            && self.selected_range.start == self.content.len()
+            && self.selected_range.end == self.content.len()
+        {
+            self.ghost_suffix = None;
+            cx.emit(TextInputEvent::GhostDismissed);
+            cx.notify();
+            return;
+        }
         if self.selected_range.is_empty() {
             let next = self.next_char_boundary(self.cursor_offset());
             if next == self.cursor_offset() {

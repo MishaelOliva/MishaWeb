@@ -295,7 +295,7 @@ impl CommandPaletteView {
             TextInputEvent::Escape => {
                 (this.on_action)(CommandPaletteAction::Dismiss);
             }
-            TextInputEvent::TabAcceptGhost => {}
+            TextInputEvent::TabAcceptGhost | TextInputEvent::GhostDismissed => {}
         });
 
         let ranked =

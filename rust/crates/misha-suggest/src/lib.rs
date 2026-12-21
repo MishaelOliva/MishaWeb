@@ -11,9 +11,10 @@ mod text_match;
 
 pub use address::{
     AddressSuggestion, AddressSuggestionMatch, AddressSuggestionSource, DEFAULT_RESULT_LIMIT,
-    IndexedEntry, MAXIMUM_RESULT_LIMIT, OpenTabCandidate, SuggestionIndexCache, get_suggestions,
-    get_suggestions_with_index, get_top_match_host, get_top_match_host_with_index,
-    merge_with_live_search, release_cache,
+    IndexedEntry, MAXIMUM_RESULT_LIMIT, OpenTabCandidate, POPULAR_NAV_DOMAINS,
+    POPULAR_SHORT_ALIASES, POPULAR_SINGLE_LETTER_DOMAINS, SuggestionIndexCache,
+    get_smart_autocomplete_host, get_suggestions, get_suggestions_with_index, get_top_match_host,
+    get_top_match_host_with_index, merge_with_live_search, release_cache,
 };
 pub use command::{
     CommandCandidate, CommandMatchClass, CommandRankingEngine, CommandSource, MAXIMUM_COMMAND_ROWS,

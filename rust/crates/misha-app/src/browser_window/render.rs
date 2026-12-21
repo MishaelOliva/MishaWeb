@@ -62,6 +62,19 @@ impl Render for BrowserWindow {
                 0.0
             };
 
+            let dragging_tab_index = self
+                .tab_drag
+                .filter(|d| d.is_dragging)
+                .map(|d| d.source_index);
+            let split_drag_hint = self
+                .tab_drag
+                .filter(|d| d.is_dragging)
+                .and_then(|d| d.split_drop_zone)
+                .map(|zone| match zone {
+                    SplitDropZone::Left => "◧ Release for Split Left",
+                    SplitDropZone::Right => "◨ Release for Split Right",
+                });
+
             let titlebar = render_titlebar(
                 &TitleBarProps {
                     palette,
@@ -70,7 +83,8 @@ impl Render for BrowserWindow {
                     favicons: &self.favicons,
                     is_maximized,
                     is_private: self.config.is_private,
-                    dragging_tab_index: None,
+                    dragging_tab_index,
+                    split_drag_hint,
                     loading_shimmer_phase: shimmer_phase,
                 },
                 Arc::clone(&self.on_tab_strip_action),

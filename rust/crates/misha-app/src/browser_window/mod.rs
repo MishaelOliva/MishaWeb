@@ -22,14 +22,15 @@ use misha_policy::{
     resolve_address_with_provider,
 };
 use misha_state::{
-    BookmarkEntry, BrowserState, BrowserStateStore, ClosedTabEntry, HistoryEntry,
-    MAXIMUM_RECENTLY_CLOSED, SavedMultiViewLayout, SavedSessionEntry, SavedSessionTab,
-    SavedWindowPlacement,
+    AddressSuggestionUsage, BookmarkEntry, BrowserState, BrowserStateStore, ClosedTabEntry,
+    HistoryEntry, MAXIMUM_RECENTLY_CLOSED, MAXIMUM_SUGGESTION_USAGE_ENTRIES, SavedMultiViewLayout,
+    SavedSessionEntry, SavedSessionTab, SavedWindowPlacement,
 };
 use misha_suggest::{
-    AddressSuggestion, CommandCandidate, CommandSource, DEFAULT_RESULT_LIMIT, OpenTabCandidate,
-    SearchSuggestionService, SuggestionIndexCache, SystemClock, get_suggestions_with_index,
-    get_top_match_host_with_index, merge_with_live_search,
+    AddressSuggestion, AddressSuggestionMatch, AddressSuggestionSource, CommandCandidate,
+    CommandSource, DEFAULT_RESULT_LIMIT, OpenTabCandidate, SearchSuggestionService,
+    SuggestionIndexCache, SystemClock, get_smart_autocomplete_host, get_suggestions_with_index,
+    merge_with_live_search,
 };
 use misha_tabs::{
     MruSwitcherSnapshot, MruTabModel, TabLifecycleAction, TabLifecycleMode, TabLifecycleSnapshot,
@@ -71,10 +72,11 @@ use crate::popup_host::{
     reposition_non_activating_popup,
 };
 use crate::window_win32::{
-    WindowSubclassState, capture_window_placement, client_origin_screen_px, focus_main_window,
-    get_foreground_hwnd, hwnd_from_window, install_window_subclass, is_ctrl_key_down,
-    is_high_contrast_active, is_window_maximized, is_window_minimized, query_system_memory_status,
-    read_high_contrast_colors, sample_screen_pixel_rgb,
+    WindowSubclassState, capture_window_placement, client_origin_screen_px, cursor_client_pos,
+    focus_main_window, get_foreground_hwnd, hwnd_from_window, install_window_subclass,
+    is_ctrl_key_down, is_high_contrast_active, is_left_mouse_button_down, is_window_maximized,
+    is_window_minimized, query_system_memory_status, read_high_contrast_colors,
+    sample_screen_pixel_rgb,
 };
 use crate::winhttp::WinHttpSuggestFetcher;
 
@@ -174,6 +176,22 @@ pub struct BrowserLaunchConfig {
 }
 
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SplitDropZone {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TabDragState {
+    pub(super) tab_id: i32,
+    pub(super) source_index: usize,
+    pub(super) start_x: f32,
+    pub(super) start_y: f32,
+    pub(super) is_dragging: bool,
+    pub(super) split_drop_zone: Option<SplitDropZone>,
+}
+
 pub(super) struct PendingTabController {
     pub(super) tab_id: i32,
     pub(super) target_url: String,
@@ -212,6 +230,7 @@ pub struct BrowserWindow {
     backdrop_lease: BackdropLease,
     multi_view: MultiViewState,
     dragging_splitter: Option<bool>,
+    tab_drag: Option<TabDragState>,
     downloads: Vec<DownloadItem>,
     toast_timer: ToastAutoHideTimer,
     permission_queue: PermissionPromptQueue,
@@ -220,6 +239,7 @@ pub struct BrowserWindow {
     find_active_match: usize,
     find_total_matches: usize,
     omnibox: Entity<TextInput>,
+    omnibox_ghost_dismissed: bool,
     start_search: Entity<TextInput>,
     find_input: Entity<TextInput>,
     popups: PopupRegistry,
@@ -503,6 +523,7 @@ impl BrowserWindow {
             backdrop_lease: BackdropLease::new(),
             multi_view,
             dragging_splitter: None,
+            tab_drag: None,
             downloads: Vec::new(),
             toast_timer: ToastAutoHideTimer::default(),
             permission_queue: PermissionPromptQueue::new(),
@@ -511,6 +532,7 @@ impl BrowserWindow {
             find_active_match: 0,
             find_total_matches: 0,
             omnibox,
+            omnibox_ghost_dismissed: false,
             start_search,
             find_input,
             popups: PopupRegistry::default(),
@@ -534,6 +556,8 @@ impl BrowserWindow {
             last_content_rect: None,
             _subs: subs,
         };
+
+        let _ = this.sync_all_pane_bounds(window);
 
         cx.observe_window_bounds(window, |this, window, cx| {
             let _ = this.sync_all_pane_bounds(window);

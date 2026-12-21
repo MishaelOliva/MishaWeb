@@ -476,12 +476,16 @@ impl BrowserWindow {
     ) {
         match event {
             TextInputEvent::Changed(query) => {
+                self.omnibox_ghost_dismissed = false;
                 if query.trim().is_empty() {
                     self.omnibox.update(cx, |o, cx| o.set_ghost_suffix(None, cx));
                     self.close_suggestion_popup(cx);
                 } else {
                     self.update_suggestions_for_query(query, window, cx);
                 }
+            }
+            TextInputEvent::GhostDismissed => {
+                self.omnibox_ghost_dismissed = true;
             }
             TextInputEvent::MoveUp => {
                 if let Some(popup) = self.popups.suggestion_popup.as_ref() {
@@ -500,9 +504,48 @@ impl BrowserWindow {
                         .ok()
                         .flatten()
                 });
-                let nav_target = selected_target
-                    .map(|s| s.navigation_target)
-                    .unwrap_or_else(|| text.clone());
+                let ghost_suffix = self.omnibox.read(cx).ghost_suffix().map(str::to_owned);
+                let trimmed = text.trim();
+                let nav_target = if let Some(selected) = selected_target {
+                    selected.navigation_target
+                } else if let Some(suffix) = ghost_suffix.filter(|s| !s.is_empty())
+                    && !trimmed.is_empty()
+                {
+                    format!("https://{trimmed}{suffix}")
+                } else if !self.omnibox_ghost_dismissed
+                    && !trimmed.is_empty()
+                    && !trimmed.contains(char::is_whitespace)
+                {
+                    let open_tabs: Vec<OpenTabCandidate> = self
+                        .tabs
+                        .iter()
+                        .map(|t| {
+                            OpenTabCandidate::new(
+                                t.title.as_ref(),
+                                &t.url,
+                                t.id == self.active_tab_id,
+                            )
+                        })
+                        .collect();
+                    if let Some(host) =
+                        get_smart_autocomplete_host(trimmed, &self.suggestion_cache, &open_tabs)
+                    {
+                        format!("https://{host}")
+                    } else {
+                        text.clone()
+                    }
+                } else {
+                    text.clone()
+                };
+                self.omnibox_ghost_dismissed = false;
+                self.omnibox.update(cx, |o, cx| o.set_ghost_suffix(None, cx));
+                self.close_suggestion_popup(cx);
+                let provider = self.state.search_provider_id.as_str();
+                if let Some(resolved_url) =
+                    resolve_address_with_provider(&nav_target, Some(provider)).url
+                {
+                    self.record_suggestion_usage(&resolved_url);
+                }
                 let entity = cx.entity().downgrade();
                 window.defer(cx, move |window, cx| {
                     let _ = entity.update(cx, |this, cx| {
@@ -599,21 +642,26 @@ impl BrowserWindow {
         self.suggestion_cache
             .refresh_with_revision(&self.state, self.state_revision);
 
-        let ghost = get_top_match_host_with_index(query, &self.suggestion_cache).and_then(|host| {
+        let open_tabs: Vec<OpenTabCandidate> = self
+            .tabs
+            .iter()
+            .map(|t| OpenTabCandidate::new(t.title.as_ref(), &t.url, t.id == self.active_tab_id))
+            .collect();
+
+        let smart_host = get_smart_autocomplete_host(query, &self.suggestion_cache, &open_tabs);
+        let ghost = smart_host.as_ref().and_then(|host| {
             let q_lower = query.trim().to_ascii_lowercase();
-            if host.len() > q_lower.len() && host.starts_with(&q_lower) {
+            let host_lower = host.to_ascii_lowercase();
+            if host_lower.len() > q_lower.len()
+                && host_lower.starts_with(&q_lower)
+                && host.is_char_boundary(q_lower.len())
+            {
                 Some(host[q_lower.len()..].to_owned())
             } else {
                 None
             }
         });
         self.omnibox.update(cx, |o, cx| o.set_ghost_suffix(ghost, cx));
-
-        let open_tabs: Vec<OpenTabCandidate> = self
-            .tabs
-            .iter()
-            .map(|t| OpenTabCandidate::new(t.title.as_ref(), &t.url, t.id == self.active_tab_id))
-            .collect();
 
         let local_suggestions = get_suggestions_with_index(
             Some(query),
@@ -639,7 +687,7 @@ impl BrowserWindow {
             None
         };
 
-        let suggestions = if let Some(ref live_items) = cached_live {
+        let mut suggestions = if let Some(ref live_items) = cached_live {
             merge_with_live_search(
                 &local_suggestions,
                 live_items,
@@ -650,6 +698,8 @@ impl BrowserWindow {
         } else {
             local_suggestions
         };
+
+        self.finalize_omnibox_suggestions(smart_host.as_deref(), &mut suggestions);
 
         if suggestions.is_empty() {
             self.close_suggestion_popup(cx);
@@ -1184,6 +1234,98 @@ impl BrowserWindow {
         cx.notify();
     }
 
+    pub(super) fn finalize_omnibox_suggestions(
+        &self,
+        smart_host: Option<&str>,
+        suggestions: &mut Vec<AddressSuggestion>,
+    ) {
+        // Demote open-tab rows pointing at search-engine result pages below real site matches,
+        // while keeping trailing Search action rows at the bottom.
+        suggestions.sort_by_key(|s| {
+            if s.is_search() {
+                2_u8
+            } else if s.source == AddressSuggestionSource::OpenTab
+                && is_search_results_url(&s.navigation_target)
+            {
+                1_u8
+            } else {
+                0_u8
+            }
+        });
+
+        if let Some(host) = smart_host {
+            let first_is_root = suggestions
+                .first()
+                .is_some_and(|s| !s.is_search() && is_root_url_for_host(&s.navigation_target, host));
+            if !first_is_root {
+                let target_url = format!("https://{host}");
+                let nav_row = AddressSuggestion {
+                    keyboard_index: 0,
+                    source: AddressSuggestionSource::History,
+                    match_kind: AddressSuggestionMatch::Prefix,
+                    title: host.to_owned(),
+                    detail: target_url.clone(),
+                    accept_text: target_url.clone(),
+                    navigation_target: target_url,
+                    is_top_match: true,
+                    is_search_history: false,
+                };
+                suggestions.insert(0, nav_row);
+            }
+        }
+
+        while suggestions.len() > DEFAULT_RESULT_LIMIT {
+            if let Some(pos) = suggestions.iter().rposition(|s| !s.is_search())
+                && pos > 0
+            {
+                suggestions.remove(pos);
+            } else {
+                suggestions.pop();
+            }
+        }
+
+        for (idx, item) in suggestions.iter_mut().enumerate() {
+            item.keyboard_index = idx;
+        }
+    }
+
+    pub(super) fn record_suggestion_usage(&mut self, url: &str) {
+        if self.config.is_private
+            || self.config.self_test_url.is_some()
+            || self.config.self_test_phase4_url.is_some()
+        {
+            return;
+        }
+        let trimmed = url.trim();
+        if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+            return;
+        }
+        let now = jiff::Timestamp::now();
+        if let Some(existing) = self
+            .state
+            .suggestion_usage
+            .iter_mut()
+            .find(|u| u.url.eq_ignore_ascii_case(trimmed))
+        {
+            existing.accepted_count = existing.accepted_count.saturating_add(1);
+            existing.last_accepted_utc = now;
+        } else {
+            self.state.suggestion_usage.insert(
+                0,
+                AddressSuggestionUsage::new(trimmed.to_owned(), 1, now),
+            );
+            self.state
+                .suggestion_usage
+                .truncate(MAXIMUM_SUGGESTION_USAGE_ENTRIES);
+        }
+        self.state_revision += 1;
+        if let Some(store) = self.state_store.as_ref()
+            && let Ok(store) = store.lock()
+        {
+            let _ = store.queue_save(self.state.clone());
+        }
+    }
+
     pub(super) fn focus_omnibox_and_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(hwnd) = self.main_hwnd {
             focus_main_window(hwnd);
@@ -1193,4 +1335,58 @@ impl BrowserWindow {
         self.omnibox.update(cx, |o, cx| o.select_all_text(window, cx));
     }
 
+}
+
+fn is_search_results_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    if !lower.contains("/search?") {
+        return false;
+    }
+    let Some(host) = SitePreferencePolicy::get_host(Some(url)) else {
+        return false;
+    };
+    let h = host.to_ascii_lowercase();
+    h == "google.com"
+        || h.ends_with(".google.com")
+        || h.starts_with("google.")
+        || h == "bing.com"
+        || h.ends_with(".bing.com")
+        || h == "duckduckgo.com"
+        || h.ends_with(".duckduckgo.com")
+        || h == "yahoo.com"
+        || h.ends_with(".yahoo.com")
+}
+
+fn is_root_url_for_host(url: &str, target_host: &str) -> bool {
+    let trimmed = url.trim();
+    let rest = if trimmed
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        &trimmed[8..]
+    } else if trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+    {
+        &trimmed[7..]
+    } else {
+        trimmed
+    };
+    let (authority, path_and_query) = match rest.find(['/', '?', '#']) {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let host_no_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, h)| h)
+        .split(':')
+        .next()
+        .unwrap_or("");
+    let norm_host = if host_no_port.len() >= 4 && host_no_port[..4].eq_ignore_ascii_case("www.") {
+        &host_no_port[4..]
+    } else {
+        host_no_port
+    };
+    norm_host.eq_ignore_ascii_case(target_host)
+        && (path_and_query.is_empty() || path_and_query == "/")
 }

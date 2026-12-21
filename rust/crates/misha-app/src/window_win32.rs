@@ -22,18 +22,20 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetFocus, SetFocus, VK_CONTROL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetFocus, SetFocus, VK_CONTROL, VK_LBUTTON,
+};
 use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABS_AUTOHIDE, APPBARDATA, DefSubclassProc, RemoveWindowSubclass,
     SHAppBarMessage, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GetForegroundWindow, GetWindowPlacement, GetWindowRect, HTCLIENT,
-    HTMAXBUTTON, IsIconic, IsZoomed, MINMAXINFO, SPI_GETHIGHCONTRAST, SW_RESTORE,
+    BringWindowToTop, GetCursorPos, GetForegroundWindow, GetWindowPlacement, GetWindowRect,
+    HTCLIENT, HTMAXBUTTON, IsIconic, IsZoomed, MINMAXINFO, SPI_GETHIGHCONTRAST, SW_RESTORE,
     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
-    WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_PARENTNOTIFY, WM_RBUTTONDOWN, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
+    WINDOWPLACEMENT, WM_GETMINMAXINFO, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN,
+    WM_PARENTNOTIFY, WM_RBUTTONDOWN, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WPF_RESTORETOMAXIMIZED,
 };
 
 const SUBCLASS_ID: usize = 0x4D57_0301;
@@ -156,6 +158,28 @@ pub fn read_high_contrast_colors() -> HighContrastColors {
 pub fn is_ctrl_key_down() -> bool {
     // SAFETY: `GetAsyncKeyState` is thread-safe and read-only.
     unsafe { (GetAsyncKeyState(i32::from(VK_CONTROL.0)) as u16 & 0x8000) != 0 }
+}
+
+/// Returns `true` if the left mouse button is currently physically held down.
+#[must_use]
+pub fn is_left_mouse_button_down() -> bool {
+    // SAFETY: `GetAsyncKeyState` is thread-safe and read-only.
+    unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0 }
+}
+
+/// Returns the current cursor position in physical client coordinates of `hwnd`.
+#[must_use]
+pub fn cursor_client_pos(hwnd: HWND) -> Option<(i32, i32)> {
+    let mut pt = POINT { x: 0, y: 0 };
+    // SAFETY: `GetCursorPos` writes the current screen cursor position into valid stack `POINT`.
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return None;
+    }
+    // SAFETY: `ScreenToClient` converts valid stack `POINT` into `hwnd`'s client coordinates.
+    if !unsafe { ScreenToClient(hwnd, &mut pt) }.as_bool() {
+        return None;
+    }
+    Some((pt.x, pt.y))
 }
 
 /// Snapshot of Windows physical memory load and CPU parallelism for `misha-tabs` lifecycle sweeps.
@@ -433,8 +457,40 @@ unsafe extern "system" fn window_subclass_proc(
         }
     }
 
+    let mut forwarded_lparam = lparam;
+    if ref_data != 0
+        && matches!(
+            msg,
+            WM_MOUSEMOVE
+                | WM_LBUTTONDOWN
+                | WM_LBUTTONUP
+                | WM_LBUTTONDBLCLK
+                | WM_RBUTTONDOWN
+                | WM_MBUTTONDOWN
+        )
+    {
+        let mx = (lparam.0 & 0xFFFF) as i16 as i32;
+        let my = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+        if my <= 2 {
+            // SAFETY: `ref_data` points to the live `Arc<Mutex<WindowSubclassState>>` until `WM_NCDESTROY`.
+            let tab_rect = unsafe { &*(ref_data as *const Mutex<WindowSubclassState>) }
+                .lock()
+                .ok()
+                .and_then(|guard| guard.tab_strip_rect);
+            if let Some(rect) = tab_rect
+                && mx >= rect.left
+                && mx < rect.right
+            {
+                let clamped_y: i16 = 4;
+                forwarded_lparam = LPARAM(
+                    (((clamped_y as u16 as usize) << 16) | (mx as i16 as u16 as usize)) as isize,
+                );
+            }
+        }
+    }
+
     // SAFETY: Forward all other messages to the default subclass chain.
-    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, forwarded_lparam) }
 }
 
 const MIN_WINDOW_WIDTH_PX: i32 = 640;

@@ -947,6 +947,71 @@ impl BrowserWindow {
         self.apply_multiview_preset(target, &ordered, window, cx);
     }
 
+    pub(super) fn complete_tab_drag_to_split(
+        &mut self,
+        tab_id: i32,
+        zone: SplitDropZone,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.tabs.iter().any(|t| t.id == tab_id) {
+            return;
+        }
+        let other_id = self
+            .mru_model
+            .order()
+            .iter()
+            .copied()
+            .find(|&id| id != tab_id && self.tabs.iter().any(|t| t.id == id))
+            .or_else(|| {
+                self.tabs
+                    .iter()
+                    .find(|t| t.id != tab_id)
+                    .map(|t| t.id)
+            })
+            .unwrap_or_else(|| {
+                let id = self.next_tab_id;
+                self.next_tab_id += 1;
+                self.tabs.push(TabRecord::new_start_tab(id));
+                id
+            });
+
+        let (ordered, focus_idx) = match zone {
+            SplitDropZone::Left => ([tab_id, other_id], 0),
+            SplitDropZone::Right => ([other_id, tab_id], 1),
+        };
+        self.multi_view.apply_preset(MultiViewPreset::Split, &ordered);
+        self.multi_view.focus_pane(focus_idx);
+
+        let mut to_recreate: Vec<(i32, String)> = Vec::new();
+        for tid in ordered {
+            if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tid)
+                && tab.is_sleeping
+            {
+                tab.is_sleeping = false;
+                tab.consecutive_suspend_failures = 0;
+                if let Some(ctrl) = tab.controller.as_mut() {
+                    let _ = ctrl.resume();
+                    if let Some(snap) = tab.scroll_snapshot.take() {
+                        let _ = ctrl.restore_scroll_snapshot(snap);
+                    }
+                } else if !tab.is_start_page() {
+                    tab.pending_scroll_restore = tab.scroll_snapshot.take();
+                    tab.is_loading = true;
+                    to_recreate.push((tid, tab.url.clone()));
+                }
+            }
+        }
+        for (tid, url) in to_recreate {
+            self.ensure_controller_for_tab(tid, &url, window, cx);
+        }
+
+        self.activate_tab(tab_id, window, cx);
+        let _ = self.sync_all_pane_bounds(window);
+        self.persist_open_tabs_state();
+        cx.notify();
+    }
+
     pub(crate) fn apply_multiview_preset(
         &mut self,
         preset: MultiViewPreset,

@@ -122,11 +122,17 @@ pub struct TabStripItem {
 }
 
 /// User actions emitted by the title bar & tab strip.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum TabStripAction {
     ActivateTab(i32),
     CloseTab(i32),
     ToggleMuteTab(i32),
+    BeginDragTab {
+        tab_id: i32,
+        index: usize,
+        x_px: f32,
+        y_px: f32,
+    },
     ContextMenuTab { tab_id: i32, x_px: i32, y_px: i32 },
     ReorderTab { from_index: usize, to_index: usize },
     NewTab,
@@ -144,6 +150,8 @@ pub struct TitleBarProps<'a> {
     pub is_maximized: bool,
     pub is_private: bool,
     pub dragging_tab_index: Option<usize>,
+    /// Optional status pill shown in the titlebar while dragging a tab outside the strip.
+    pub split_drag_hint: Option<&'a str>,
     /// Shimmer phase in `[0.0, 1.0]` used only when a tab has `is_loading == true`.
     pub loading_shimmer_phase: f32,
 }
@@ -243,8 +251,15 @@ pub fn render_titlebar(
                     s.bg(palette.hover)
                 }
             })
-            .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                on_activate(TabStripAction::ActivateTab(tab_id));
+            .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                let x_px: f32 = event.position.x.into();
+                let y_px: f32 = event.position.y.into();
+                on_activate(TabStripAction::BeginDragTab {
+                    tab_id,
+                    index: idx,
+                    x_px,
+                    y_px,
+                });
             })
             .on_mouse_down(MouseButton::Middle, move |_, _, _| {
                 on_middle_close(TabStripAction::CloseTab(tab_id));
@@ -474,10 +489,26 @@ pub fn render_titlebar(
         .child(
             div()
                 .id("titlebar-drag-spacer")
+                .flex()
+                .items_center()
+                .justify_center()
                 .flex_1()
                 .min_w(px(32.0))
                 .h_full()
-                .window_control_area(WindowControlArea::Drag),
+                .window_control_area(WindowControlArea::Drag)
+                .when_some(props.split_drag_hint, |el, hint| {
+                    el.child(
+                        div()
+                            .px(px(10.0))
+                            .py(px(3.0))
+                            .rounded(px(999.0))
+                            .bg(palette.accent)
+                            .text_size(px(11.0))
+                            .text_color(palette.accent_text)
+                            .whitespace_nowrap()
+                            .child(hint.to_owned()),
+                    )
+                }),
         )
         // Caption buttons (Minimize, Maximize/Restore, Close).
         // Handled natively via GPUI Win32 `WindowControlArea` non-client dispatch
